@@ -36,16 +36,27 @@ export interface StressReport {
   trials: { id: string; result: RunResult }[];
 }
 
-/** Runs the trials in order. With `failFast` the first failure ends the test. */
-export function stressTest(mesh: MeshData, plan: Plan, failFast = false): StressReport {
+export interface StressOptions {
+  /** End the test with the first failure. */
+  failFast?: boolean;
+  onTrial?: (id: string, result: RunResult) => Promise<void> | void;
+}
+
+/** Runs the trials in order. */
+export async function stressTest(
+  mesh: MeshData,
+  plan: Plan,
+  options: StressOptions = {},
+): Promise<StressReport> {
   const trials: StressReport['trials'] = [];
   let passed = true;
   for (const trial of TRIALS) {
     const result = rollMarble(mesh, plan, trial.options(plan));
     trials.push({ id: trial.id, result });
+    await options.onTrial?.(trial.id, result);
     if (result.outcome !== 'finished') {
       passed = false;
-      if (failFast) break;
+      if (options.failFast) break;
     }
   }
   return { passed, trials };

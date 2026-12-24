@@ -1,0 +1,87 @@
+import type { MeshData } from '../core/geometry.ts';
+import type { SizeId } from '../core/params.ts';
+import type { PieceKind } from '../core/types.ts';
+import type { RenderMesh, SkyVolume } from './bake.ts';
+
+export type GeneratorRequest = GenerateRequest | ExportRequest;
+
+/** Asks for the file of the run that was finished last. */
+export interface ExportRequest {
+  type: 'export';
+  id: number;
+  color: string;
+  thumbnail: Uint8Array;
+}
+
+export interface GenerateRequest {
+  type: 'generate';
+  id: number;
+  word: string;
+  size: SizeId;
+  marble: number;
+}
+
+export interface RunSummary {
+  word: string;
+  size: SizeId;
+  marble: number;
+  length: number;
+  pieces: PieceKind[];
+  dimensions: [number, number, number];
+  min: [number, number, number];
+  max: [number, number, number];
+  volume: number;
+  start: { x: number; y: number; z: number };
+  finish: { x: number; y: number; r: number };
+}
+
+export interface TrialSummary {
+  id: string;
+  arrived: boolean;
+  time: number;
+}
+
+export type GeneratorMessage =
+  | { type: 'planned'; id: number; path: Float32Array; length: number; pieces: number }
+  | {
+      type: 'built';
+      id: number;
+      run: RunSummary;
+      mesh: MeshData;
+      render: RenderMesh;
+      sky: SkyVolume;
+    }
+  | { type: 'trial'; id: number; trial: TrialSummary }
+  | { type: 'rejected'; id: number }
+  | { type: 'done'; id: number; ms: number }
+  | { type: 'file'; id: number; name: string; data: Uint8Array }
+  | { type: 'failed'; id: number; message: string };
+
+export type PhysicsRequest =
+  | { type: 'load'; mesh: MeshData; run: RunSummary }
+  | { type: 'drop'; count: number; every: number }
+  | { type: 'stream'; on: boolean }
+  | { type: 'clear' }
+  | { type: 'pause'; paused: boolean };
+
+/** Numbers per marble and frame: id, x, y, z, quaternion, size. */
+export const STRIDE = 9;
+
+export interface PhysicsFrame {
+  /** Moment in ms since the epoch this state is meant for. */
+  at: number;
+  count: number;
+  data: Float32Array;
+}
+
+export interface PhysicsMessage {
+  type: 'frames';
+  run: number;
+  frames: PhysicsFrame[];
+  /** Strength of the hits since the last message, 0 to 1. */
+  hits: number[];
+  /** Sum of the rolling speeds in m/s. */
+  rolling: number;
+  arrived: number;
+  spilled: number;
+}

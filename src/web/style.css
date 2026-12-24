@@ -1,0 +1,435 @@
+@import "@fontsource-variable/anybody/standard.css";
+@import "@fontsource-variable/schibsted-grotesk/index.css";
+
+:root {
+  --ground: #2746d8;
+  --word: #3a5cf0;
+  --ink: #ffffff;
+  --paper: #1c33a3;
+  --glass: #ff5a3c;
+  --ribbon: #fff1e0;
+  --pad: clamp(1rem, 2.4vw, 2.2rem);
+  font-family: "Schibsted Grotesk Variable", system-ui, sans-serif;
+  font-size: 100%;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--ground);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--ground);
+  transition:
+    background-color 0.7s,
+    color 0.7s;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+#word {
+  position: fixed;
+  inset: var(--top, 0) 0 var(--bottom, 0);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  color: var(--word);
+  font-family: "Anybody Variable", sans-serif;
+  font-weight: 900;
+  line-height: 0.82;
+  white-space: pre;
+  user-select: none;
+  transition: color 0.7s;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+}
+
+#stage:active {
+  cursor: grabbing;
+}
+
+header {
+  position: fixed;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: calc(var(--pad) * 0.8) var(--pad);
+  pointer-events: none;
+}
+
+header > * {
+  pointer-events: auto;
+}
+
+h1 {
+  font-family: "Anybody Variable", sans-serif;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: -0.01em;
+}
+
+nav {
+  display: flex;
+  gap: clamp(0.9rem, 2vw, 1.8rem);
+}
+
+nav button {
+  padding: 0.5rem 0;
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+}
+
+nav button:hover,
+nav button[aria-pressed="true"] {
+  text-decoration-color: currentColor;
+}
+
+main {
+  position: fixed;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: var(--pad);
+  padding: var(--pad);
+  padding-bottom: max(var(--pad), env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+main > * {
+  pointer-events: auto;
+}
+
+#form {
+  max-width: 26rem;
+}
+
+#form label {
+  font-weight: 600;
+}
+
+#input {
+  display: block;
+  width: 100%;
+  padding: 0.1rem 0 0.25rem;
+  border: 0;
+  border-bottom: 4px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  caret-color: var(--glass);
+  font-family: "Anybody Variable", sans-serif;
+  font-size: clamp(1.7rem, 3vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+#input:focus-visible {
+  outline: none;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+#status {
+  min-height: 2.8em;
+  margin-top: 0.7rem;
+  font-size: 0.95rem;
+}
+
+.play {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.8rem, 2vw, 1.6rem);
+}
+
+.play > button:not(#drop) {
+  width: 7.2em;
+  padding: 0.75rem 0;
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.play > button:not(#drop):hover,
+#ride[aria-pressed="true"] {
+  background: var(--ink) !important;
+  color: var(--paper);
+}
+
+#drop {
+  position: relative;
+  width: 5.6rem;
+  height: 5.6rem;
+  border: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 13% 9% at 34% 24%, #fff 60%, transparent 100%),
+    radial-gradient(circle at 70% 84%, rgb(255 255 255 / 0.5), transparent 30%),
+    radial-gradient(circle at 42% 36%, transparent 42%, rgb(0 0 0 / 0.28) 100%),
+    radial-gradient(circle at 18% 118%, transparent 62%, var(--ribbon) 63.5% 76%, transparent 77.5%),
+    radial-gradient(circle at 18% 118%, transparent 34%, var(--ribbon) 35.5% 48%, transparent 49.5%),
+    radial-gradient(
+      circle at 18% 118%,
+      transparent 90%,
+      var(--ribbon) 91.5% 104%,
+      transparent 105.5%
+    ),
+    var(--glass);
+  box-shadow:
+    0 0 0 5px var(--ground),
+    0 0 0 8px var(--ink);
+  cursor: pointer;
+  transition: transform 0.35s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+#drop:active {
+  transform: scale(0.86) rotate(40deg);
+  transition-duration: 0.06s;
+}
+
+#drop span {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.take {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.9rem 1.4rem;
+}
+
+fieldset {
+  display: flex;
+  gap: 1.1rem;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+fieldset label {
+  position: relative;
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+
+fieldset input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+fieldset span {
+  padding-bottom: 0.15rem;
+  border-bottom: 3px solid transparent;
+}
+
+fieldset input:checked + span {
+  border-color: currentColor;
+  font-weight: 700;
+}
+
+fieldset input:focus-visible + span {
+  outline: 3px solid var(--ink);
+  outline-offset: 5px;
+}
+
+.marble {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+select {
+  padding: 0.3rem 0;
+  border: 0;
+  border-bottom: 3px solid currentColor;
+  border-radius: 0;
+  background: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+select option {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+#download {
+  padding: 0.95rem 1.6rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default !important;
+}
+
+dialog {
+  width: min(38rem, 100vw);
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  padding: var(--pad) clamp(1.2rem, 4vw, 3rem);
+  overflow-y: auto;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+dialog::backdrop {
+  background: transparent;
+}
+
+dialog form {
+  text-align: right;
+}
+
+dialog button {
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+}
+
+dialog :focus-visible {
+  outline-color: var(--paper);
+}
+
+dialog h2 {
+  margin: 1.4rem 0 1.8rem;
+  font-family: "Anybody Variable", sans-serif;
+  font-size: clamp(2rem, 5vw, 3.1rem);
+  font-weight: 850;
+  font-stretch: 80%;
+  line-height: 1;
+}
+
+dialog p {
+  max-width: 32em;
+  margin-bottom: 1.1em;
+  font-size: 1.08rem;
+  line-height: 1.5;
+}
+
+noscript {
+  position: fixed;
+  inset: 40% 0 auto;
+  text-align: center;
+}
+
+@media (max-width: 1080px) {
+  main {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 0.9rem;
+  }
+
+  #form {
+    order: 1;
+    width: 100%;
+    max-width: 30rem;
+  }
+
+  .take {
+    order: 2;
+    justify-content: center;
+  }
+
+  #status {
+    min-height: 2.6em;
+    margin-top: 0.4rem;
+    font-size: 0.875rem;
+  }
+
+  #drop {
+    width: 4.6rem;
+    height: 4.6rem;
+  }
+}
+
+@media (max-width: 480px) {
+  h1 {
+    font-size: 1.1rem;
+  }
+
+  nav {
+    gap: 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .take {
+    gap: 0.5rem 1.1rem;
+  }
+
+  #download {
+    padding: 0.7rem 1.2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}

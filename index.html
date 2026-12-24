@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Marbleduct: type a word, print a marble run</title>
+    <meta
+      name="description"
+      content="Every word grows its own marble run, tested with simulated marbles and ready for your 3D printer."
+    />
+    <meta name="theme-color" content="#2746d8" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <p id="word" aria-hidden="true"></p>
+    <canvas id="stage" tabindex="-1" aria-hidden="true"></canvas>
+
+    <header>
+      <h1>Marbleduct</h1>
+      <nav>
+        <button type="button" id="about-open" data-t="about"></button>
+        <button type="button" id="sound" aria-pressed="false" data-t="sound"></button>
+        <button type="button" id="language" data-t="language"></button>
+      </nav>
+    </header>
+
+    <main>
+      <form id="form" autocomplete="off">
+        <label for="input" data-t="word"></label>
+        <input id="input" maxlength="40" spellcheck="false" autocapitalize="off" enterkeyhint="go" />
+        <p id="status" role="status"></p>
+      </form>
+
+      <div class="play">
+        <button type="button" id="rain" data-t="rain"></button>
+        <button type="button" id="drop"><span data-t="drop"></span></button>
+        <button type="button" id="ride" aria-pressed="false" data-t="ride"></button>
+      </div>
+
+      <div class="take">
+        <fieldset id="sizes">
+          <legend data-t="size"></legend>
+          <label><input type="radio" name="size" value="s" /><span data-t="small"></span></label>
+          <label><input type="radio" name="size" value="m" /><span data-t="medium"></span></label>
+          <label><input type="radio" name="size" value="l" /><span data-t="large"></span></label>
+        </fieldset>
+        <label class="marble">
+          <span data-t="marble"></span>
+          <select id="marble">
+            <option value="14">14 mm</option>
+            <option value="15">15 mm</option>
+            <option value="16">16 mm</option>
+            <option value="17">17 mm</option>
+            <option value="18">18 mm</option>
+          </select>
+        </label>
+        <button type="button" id="download" disabled data-t="download"></button>
+      </div>
+    </main>
+
+    <dialog id="about" aria-labelledby="about-title">
+      <form method="dialog"><button data-t="close"></button></form>
+      <h2 id="about-title" data-t="aboutTitle"></h2>
+      <div id="about-text"></div>
+    </dialog>
+
+    <noscript>Marbleduct needs JavaScript and WebGL 2.</noscript>
+    <script type="module" src="./src/web/main.ts"></script>
+  </body>
+</html>

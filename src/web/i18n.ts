@@ -1,0 +1,98 @@
+export type Language = 'en' | 'de';
+
+const en = {
+  about: 'How it works',
+  sound: 'Sound',
+  language: 'Deutsch',
+  word: 'Your word',
+  drop: 'Drop a marble',
+  rain: 'Let it rain',
+  ride: 'Ride along',
+  size: 'Size',
+  small: 'Small',
+  medium: 'Medium',
+  large: 'Large',
+  marble: 'Marble',
+  download: 'Download 3MF',
+  close: 'Close',
+  planning: 'Planning the track',
+  building: 'Building {length} m of track',
+  testing: 'Test marble {n} of 7 is rolling',
+  rejected: 'A test marble got lost. Planning another run',
+  ready:
+    '{length} m of track, {size} mm, {volume} cm³. All 7 test marbles arrived, the first after {time} s.',
+  failed: 'No run found for this word. Try another one or a larger size.',
+  noWebgl: 'This browser cannot draw the run: it needs WebGL 2.',
+  aboutTitle: 'A word, a run, a print',
+  aboutText: [
+    'Your word is the seed. It decides every curve, spiral, funnel and step, so the same word always grows the same run, on every computer.',
+    'The planner starts at the finish and builds the track upwards, piece by piece. When it paints itself into a corner, it takes pieces back and tries again.',
+    'The whole run is one watertight solid. No surface leans out further than a printer can handle and every crossing is an arch, so it prints without supports.',
+    'Before you see it finished, seven test marbles have rolled through the exact shape in the file: off-centre, on rough and slippery plastic, bouncy, too small and too large. If one of them gets lost, the run is thrown away.',
+    'Print it with 0.2 mm layers, two walls and 15 % infill. Small fits a 180 mm bed, the other two need 256 mm. Then drop a glass marble into the hopper.',
+  ],
+};
+
+const de: typeof en = {
+  about: 'So geht’s',
+  sound: 'Ton',
+  language: 'English',
+  word: 'Dein Wort',
+  drop: 'Murmel einwerfen',
+  rain: 'Murmelregen',
+  ride: 'Mitfahren',
+  size: 'Größe',
+  small: 'Klein',
+  medium: 'Mittel',
+  large: 'Groß',
+  marble: 'Murmel',
+  download: '3MF laden',
+  close: 'Schließen',
+  planning: 'Plane die Strecke',
+  building: 'Baue {length} m Strecke',
+  testing: 'Testmurmel {n} von 7 rollt',
+  rejected: 'Eine Testmurmel ging verloren. Plane eine neue Bahn',
+  ready:
+    '{length} m Strecke, {size} mm, {volume} cm³. Alle 7 Testmurmeln kamen an, die erste nach {time} s.',
+  failed: 'Für dieses Wort fand sich keine Bahn. Nimm ein anderes oder eine größere Größe.',
+  noWebgl: 'Dieser Browser kann die Bahn nicht zeichnen: Er braucht WebGL 2.',
+  aboutTitle: 'Ein Wort, eine Bahn, ein Druck',
+  aboutText: [
+    'Dein Wort ist der Startwert. Es bestimmt jede Kurve, jede Spirale, jeden Trichter und jede Stufe. Dasselbe Wort ergibt deshalb immer dieselbe Bahn, auf jedem Rechner.',
+    'Geplant wird vom Ziel aus nach oben, Stück für Stück. Steckt die Planung fest, nimmt sie Teile zurück und versucht es anders.',
+    'Die ganze Bahn ist ein einziger geschlossener Körper. Keine Fläche hängt weiter über, als ein Drucker schafft, und jede Kreuzung ist ein Bogen. So druckt sie ohne Stützen.',
+    'Bevor du sie fertig siehst, sind sieben Testmurmeln durch genau die Form in der Datei gerollt: schräg eingeworfen, auf rauem und glattem Kunststoff, federnd, zu klein und zu groß. Geht eine verloren, wird die Bahn verworfen.',
+    'Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung. Klein passt auf ein 180-mm-Bett, die anderen beiden brauchen 256 mm. Dann wirf eine Glasmurmel in den Trichter.',
+  ],
+};
+
+const STRINGS = { en, de };
+export type Key = Exclude<keyof typeof en, 'aboutText'>;
+
+let current: Language = navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
+try {
+  const saved = localStorage.getItem('language');
+  if (saved === 'en' || saved === 'de') current = saved;
+} catch {
+  // Storage can be blocked; the browser language is good enough.
+}
+
+export const language = (): Language => current;
+
+export function setLanguage(next: Language): void {
+  current = next;
+  try {
+    localStorage.setItem('language', next);
+  } catch {
+    // Not remembered, nothing lost.
+  }
+}
+
+export function t(key: Key, values: Record<string, string | number> = {}): string {
+  return STRINGS[current][key].replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
+}
+
+export const aboutText = (): string[] => STRINGS[current].aboutText;
+
+export const decimal = (x: number, digits: number): string =>
+  x.toLocaleString(current, { minimumFractionDigits: digits, maximumFractionDigits: digits });

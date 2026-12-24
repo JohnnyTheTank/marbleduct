@@ -1,0 +1,129 @@
+import kernelUrl from 'manifold-3d/manifold.wasm?url';
+import { fileName, to3mf } from '../core/export.ts';
+import { generate, type MarbleRun } from '../core/generate.ts';
+import { bakeSky, shade } from './bake.ts';
+import type {
+  ExportRequest,
+  GenerateRequest,
+  GeneratorMessage,
+  GeneratorRequest,
+} from './protocol.ts';
+
+const send = (message: GeneratorMessage, transfer: Transferable[] = []) =>
+  (self as unknown as Worker).postMessage(message, transfer);
+
+let queue: GenerateRequest | null = null;
+let busy = false;
+
+let latest: { request: GenerateRequest; run: MarbleRun } | null = null;
+
+self.onmessage = ({ data }: MessageEvent<GeneratorRequest>) => {
+  if (data.type === 'export') {
+    exportFile(data);
+    return;
+  }
+  queue = data;
+  if (!busy) void work();
+};
+
+function exportFile({ id, color, thumbnail }: ExportRequest): void {
+  if (latest?.request.id !== id) return;
+  const { word, size, marble } = latest.request;
+  const data = to3mf(
+    [{ name: `Marble run "${word}"`, mesh: latest.run.solid.mesh, color }],
+    {
+      title: `Marbleduct: ${word}`,
+      description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
+    },
+    thumbnail,
+  );
+  send({ type: 'file', id, name: `${fileName(word, size)}.3mf`, data }, [data.buffer]);
+}
+
+async function work(): Promise<void> {
+  busy = true;
+  while (queue) {
+    const request: GenerateRequest = queue;
+    const { id, word, size, marble } = request;
+    queue = null;
+    const t0 = performance.now();
+    // A newer word makes this one pointless; messages only get in between two stages.
+    const yieldToMessages = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      const run = await generate(word, {
+        size,
+        marble,
+        kernelUrl,
+        cancelled: async () => {
+          await yieldToMessages();
+          return queue !== null;
+        },
+        onStage: (stage) => {
+          if (stage.id === 'planned') {
+            const samples = stage.plan.pieces.flatMap((p) => p.chunks.flat());
+            const path = new Float32Array(samples.length * 3);
+            samples.forEach((p, i) => {
+              path.set([p.x, p.y, p.z], i * 3);
+            });
+            send(
+              {
+                type: 'planned',
+                id,
+                path,
+                length: stage.plan.length,
+                pieces: stage.plan.pieces.length,
+              },
+              [path.buffer],
+            );
+          }
+          if (stage.id === 'built') {
+            const { plan, solid } = stage;
+            const render = shade(solid.mesh);
+            const sky = bakeSky(solid.mesh, solid.min, solid.max);
+            send(
+              {
+                type: 'built',
+                id,
+                run: {
+                  word,
+                  size,
+                  marble,
+                  length: plan.length,
+                  pieces: plan.pieces.map((p) => p.kind),
+                  dimensions: solid.size,
+                  min: solid.min,
+                  max: solid.max,
+                  volume: solid.volume,
+                  start: plan.start,
+                  finish: plan.finish,
+                },
+                mesh: solid.mesh,
+                render,
+                sky,
+              },
+              [render.positions.buffer, render.normals.buffer, sky.data.buffer],
+            );
+          }
+          if (stage.id === 'trial') {
+            const { result } = stage;
+            send({
+              type: 'trial',
+              id,
+              trial: {
+                id: stage.trial,
+                arrived: result.outcome === 'finished',
+                time: result.time,
+              },
+            });
+          }
+          if (stage.id === 'rejected') send({ type: 'rejected', id });
+        },
+      });
+      latest = { request, run };
+      send({ type: 'done', id, ms: performance.now() - t0 });
+    } catch (error) {
+      if (!queue) send({ type: 'failed', id, message: String(error) });
+    }
+  }
+  busy = false;
+}

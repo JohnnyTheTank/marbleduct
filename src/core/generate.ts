@@ -5,7 +5,7 @@ import { SIZES, type SizeId, trackSpec } from './params.ts';
 import { planRun } from './planner.ts';
 import { checkPrint, type PrintCheck } from './printcheck.ts';
 import { normalizeSeed } from './rng.ts';
-import { loadPhysics } from './sim.ts';
+import { loadPhysics, type RunResult } from './sim.ts';
 import { type StressReport, stressTest } from './stress.ts';
 import type { Plan } from './types.ts';
 
@@ -16,12 +16,17 @@ export interface GenerateOptions {
   /** Where the browser build finds the geometry kernel. */
   kernelUrl?: string;
   onStage?: (stage: Stage) => void;
+  /** Asked between the stages; true ends the work early with a `CancelledError`. */
+  cancelled?: () => Promise<boolean>;
 }
+
+export class CancelledError extends Error {}
 
 export type Stage =
   | { id: 'planned'; plan: Plan; attempt: number }
   | { id: 'built'; plan: Plan; solid: Solid }
   | { id: 'checked'; check: PrintCheck; repairs: number }
+  | { id: 'trial'; trial: string; result: RunResult }
   | { id: 'proven'; report: StressReport }
   | { id: 'rejected'; reason: 'floating' | 'stress' };
 
@@ -39,7 +44,10 @@ const MAX_FLOATING = 1.2;
 const MAX_ATTEMPTS = 12;
 
 export async function generate(word: string, options: GenerateOptions = {}): Promise<MarbleRun> {
-  const { size = 'm', marble = 16, kernelUrl, onStage } = options;
+  const { size = 'm', marble = 16, kernelUrl, onStage, cancelled } = options;
+  const checkpoint = async () => {
+    if (await cancelled?.()) throw new CancelledError('Cancelled');
+  };
   const [k] = await Promise.all([loadKernel(kernelUrl), loadPhysics()]);
   const seed = normalizeSeed(word) || 'marbleduct';
   const track = trackSpec(marble);
@@ -47,6 +55,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
     const plan = planRun(seed, SIZES[size], track, attempt);
     if (!plan) continue;
     onStage?.({ id: 'planned', plan, attempt });
+    await checkpoint();
 
     const solidSpots: PrintCheck['floating'] = [];
     let solid: Solid;
@@ -69,7 +78,14 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
       continue;
     }
 
-    const report = stressTest(solid.mesh, plan, true);
+    await checkpoint();
+    const report = await stressTest(solid.mesh, plan, {
+      failFast: true,
+      onTrial: async (trial, result) => {
+        onStage?.({ id: 'trial', trial, result });
+        await checkpoint();
+      },
+    });
     if (!report.passed) {
       onStage?.({ id: 'rejected', reason: 'stress' });
       continue;
