@@ -1,5 +1,11 @@
 import type { MeshData } from './geometry.ts';
 
+export interface Floating {
+  at: [number, number, number];
+  /** How far the part grows on its own before it meets something that stands on the bed, in mm. */
+  height: number;
+}
+
 export interface PrintCheck {
   /** Area of downward faces flatter than the limit, away from the bed, in mm². */
   overhang: number;
@@ -7,8 +13,8 @@ export interface PrintCheck {
   worstOverhang: number;
   /** A point on it. */
   worstAt: [number, number, number] | null;
-  /** Points where a layer would start in mid-air: [x, y, z]. */
-  floating: [number, number, number][];
+  /** Spots where a layer would start in mid-air and grow for more than a layer before it connects. */
+  floating: Floating[];
 }
 
 /** Checks what a printer without supports cannot do: flat ceilings and parts that start in mid-air. */
@@ -21,23 +27,9 @@ export function checkPrint(mesh: MeshData, maxAngle = 50): PrintCheck {
   const area: number[] = [];
   let overhang = 0;
   const n = v.length / 3;
-  const lower = new Uint8Array(n);
   // Sum of the face normals around a vertex: a low point only starts in mid-air when it faces down,
   // the bottom of a bowl faces up.
   const facing = new Float64Array(n);
-  const parent = new Int32Array(n);
-  for (let i = 0; i < n; i++) parent[i] = i;
-  const find = (i: number): number => {
-    let r = i;
-    while (parent[r] !== r) r = parent[r];
-    while (parent[i] !== r) {
-      const next = parent[i];
-      parent[i] = r;
-      i = next;
-    }
-    return r;
-  };
-  const eps = 1e-3;
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i];
     const b = indices[i + 1];
@@ -64,26 +56,8 @@ export function checkPrint(mesh: MeshData, maxAngle = 50): PrintCheck {
     facing[a] += nz;
     facing[b] += nz;
     facing[c] += nz;
-    // Join vertices of equal height, note vertices that have something below them.
-    for (const [p, q] of [
-      [a, b],
-      [b, c],
-      [c, a],
-    ]) {
-      const dz = v[p * 3 + 2] - v[q * 3 + 2];
-      if (Math.abs(dz) < eps) parent[find(p)] = find(q);
-      else lower[dz > 0 ? p : q] = 1;
-    }
   }
-  const grounded = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (lower[i] || v[i * 3 + 2] < bed) grounded[find(i)] = 1;
-  const down = new Float64Array(n);
-  for (let i = 0; i < n; i++) down[find(i)] += facing[i];
-  const floating: [number, number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    if (find(i) === i && !grounded[i] && down[i] < 0)
-      floating.push([v[i * 3], v[i * 3 + 1], v[i * 3 + 2]]);
-  }
+  const floating = findFloating(mesh, facing, bed);
 
   // Connected flat ceilings, joined through shared vertices.
   const group = new Map<number, number>();
@@ -112,4 +86,77 @@ export function checkPrint(mesh: MeshData, maxAngle = 50): PrintCheck {
     worstAt = [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]];
   }
   return { overhang, worstOverhang, worstAt, floating };
+}
+
+/** Thinnest layer height in common use: what connects within one layer is not worth a warning. */
+const LAYER = 0.28;
+
+/**
+ * Fills the surface with "water" from the bed upwards. A part that starts in mid-air shows up as a
+ * separate puddle; the height at which it joins one that stands on the bed says how bad it is.
+ */
+function findFloating(mesh: MeshData, facing: Float64Array, bed: number): Floating[] {
+  const { positions: v, indices } = mesh;
+  const n = facing.length;
+  const start = new Uint32Array(n + 1);
+  for (const i of indices) start[i + 1]++;
+  for (let i = 0; i < n; i++) start[i + 1] += start[i];
+  const fill = start.slice();
+  const next = new Uint32Array(indices.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    // Every edge has two triangles, so one neighbour per triangle and corner covers them all.
+    next[fill[indices[i]]++] = indices[i + 1];
+    next[fill[indices[i + 1]]++] = indices[i + 2];
+    next[fill[indices[i + 2]]++] = indices[i];
+  }
+  const order = new Uint32Array(n);
+  for (let i = 0; i < n; i++) order[i] = i;
+  order.sort((a, b) => v[a * 3 + 2] - v[b * 3 + 2] || a - b);
+  const parent = new Int32Array(n).fill(-1);
+  /** Lowest vertex of a puddle that hangs in the air, -1 once it is connected. */
+  const birth = new Int32Array(n);
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r];
+    while (parent[i] !== r) {
+      const up = parent[i];
+      parent[i] = r;
+      i = up;
+    }
+    return r;
+  };
+  const z = (i: number) => v[i * 3 + 2];
+  const out: Floating[] = [];
+  const settle = (low: number, at: number) => {
+    const height = z(at) - z(low);
+    if (height > LAYER) out.push({ at: [v[low * 3], v[low * 3 + 1], z(low)], height });
+  };
+  for (const i of order) {
+    let root = -1;
+    for (let j = start[i]; j < start[i + 1]; j++) {
+      const q = next[j];
+      if (parent[q] < 0) continue;
+      const r = find(q);
+      if (root < 0) {
+        root = r;
+      } else if (r !== root) {
+        if (birth[r] < 0 && birth[root] >= 0) {
+          settle(birth[root], i);
+          birth[root] = -1;
+        } else if (birth[root] < 0 && birth[r] >= 0) {
+          settle(birth[r], i);
+        } else if (birth[r] >= 0 && z(birth[r]) < z(birth[root])) {
+          birth[root] = birth[r];
+        }
+        parent[r] = root;
+      }
+    }
+    if (root < 0) {
+      parent[i] = i;
+      birth[i] = z(i) > bed && facing[i] < 0 ? i : -1;
+    } else {
+      parent[i] = root;
+    }
+  }
+  return out.sort((a, b) => b.height - a.height);
 }

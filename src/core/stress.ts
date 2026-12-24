@@ -1,0 +1,52 @@
+/**
+ * The stress test a run has to pass before it may be exported.
+ *
+ * A printed run is never the ideal one: filaments differ in friction, marbles in size, and nobody drops
+ * a marble in the exact middle. So every run is rolled under a set of harsher conditions as well.
+ */
+import type { MeshData } from './geometry.ts';
+import { DEFAULT_SURFACE, type RunOptions, type RunResult, rollMarble } from './sim.ts';
+import type { Plan } from './types.ts';
+
+export interface Trial {
+  id: string;
+  options: (plan: Plan) => RunOptions;
+}
+
+const surface = (change: Partial<typeof DEFAULT_SURFACE>) => ({ ...DEFAULT_SURFACE, ...change });
+
+export const TRIALS: Trial[] = [
+  { id: 'standard', options: () => ({}) },
+  { id: 'offcentre', options: () => ({ offset: [7, -5] }) },
+  {
+    id: 'rough',
+    options: () => ({ surface: surface({ rolling: 0.022, friction: 0.5 }), offset: [-6, 6] }),
+  },
+  {
+    id: 'slippery',
+    options: () => ({ surface: surface({ rolling: 0.006, friction: 0.15 }), offset: [4, 8] }),
+  },
+  { id: 'bouncy', options: () => ({ surface: surface({ restitution: 0.6 }), offset: [-8, -2] }) },
+  { id: 'small', options: (p) => ({ radius: p.track.ball - 0.4, offset: [2, -8] }) },
+  { id: 'large', options: (p) => ({ radius: p.track.ball + 0.4, offset: [-3, 5] }) },
+];
+
+export interface StressReport {
+  passed: boolean;
+  trials: { id: string; result: RunResult }[];
+}
+
+/** Runs the trials in order. With `failFast` the first failure ends the test. */
+export function stressTest(mesh: MeshData, plan: Plan, failFast = false): StressReport {
+  const trials: StressReport['trials'] = [];
+  let passed = true;
+  for (const trial of TRIALS) {
+    const result = rollMarble(mesh, plan, trial.options(plan));
+    trials.push({ id: trial.id, result });
+    if (result.outcome !== 'finished') {
+      passed = false;
+      if (failFast) break;
+    }
+  }
+  return { passed, trials };
+}

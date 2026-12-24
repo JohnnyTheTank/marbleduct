@@ -122,7 +122,7 @@ export function planRun(seed: string, size: SizeSpec, track: TrackSpec, attempt 
   const rng = createRng(`${seed}|${size.id}|${track.ball}|${attempt}`);
   let best: Plan | null = null;
   let complete = 0;
-  for (let i = 0; i < 60 && complete < 8; i++) {
+  for (let i = 0; i < 90 && complete < 16; i++) {
     const plan = new Climb(seed, size, track, rng).run();
     if (!plan) continue;
     complete++;
@@ -379,7 +379,7 @@ class Climb {
       case 'straight':
         return {
           kind: 'straight',
-          chunks: [this.line(this.pose(state), rng.range(14, 72), rng.range(0.065, 0.085))],
+          chunks: [this.line(this.pose(state), rng.range(14, 72), rng.range(0.048, 0.066))],
         };
       case 'wave':
         return this.wave(state);
@@ -441,7 +441,7 @@ class Climb {
   private curve(state: State, dir: number, r: number, angle: number): Placed {
     return {
       kind: 'curve',
-      chunks: [this.arc(this.pose(state), dir, r, angle, this.rng.range(0.075, 0.1))],
+      chunks: [this.arc(this.pose(state), dir, r, angle, this.rng.range(0.056, 0.074))],
     };
   }
 
@@ -455,7 +455,7 @@ class Climb {
     let from = this.pose(state);
     for (let i = 0; i < bends; i++) {
       const angle = i === 0 || i === bends - 1 ? swing : swing * 2;
-      const part = this.arc(from, dir, r, angle, 0.085);
+      const part = this.arc(from, dir, r, angle, 0.066);
       from = part[part.length - 1];
       points.push(...(i === 0 ? part : part.slice(1)));
       dir = -dir;
@@ -613,7 +613,7 @@ export function measure(pieces: Piece[]): number {
  * Sets the wall heights: low on straights so the marble stays visible, high enough in bends that the
  * opening is narrower than the marble. After a bend the walls stay up until its sway has died down.
  */
-export function raiseWalls(pieces: Piece[], t: TrackSpec, boosts: readonly Boost[] = []): void {
+function raiseWalls(pieces: Piece[], t: TrackSpec): void {
   const all: Sample[] = [];
   for (const piece of pieces) for (const chunk of piece.chunks) all.push(...chunk);
   const high = t.rc * Math.SQRT1_2 + 0.4;
@@ -644,18 +644,7 @@ export function raiseWalls(pieces: Piece[], t: TrackSpec, boosts: readonly Boost
       if (q.k > 0) right = Math.max(right, f);
       else left = Math.max(left, f);
     }
-    for (const b of boosts) {
-      const f = smooth(1.4 - Math.abs(p.s - b.s) / b.reach);
-      left = Math.max(left, f);
-      right = Math.max(right, f);
-    }
     p.wl = low + (high - low) * clamp(left, 0, 1);
     p.wr = low + (high - low) * clamp(right, 0, 1);
   }
-}
-
-/** A place where the simulation asked for higher walls. */
-export interface Boost {
-  s: number;
-  reach: number;
 }

@@ -192,8 +192,8 @@ class WallRun {
 
   /** Height ranges in which other tracks run through the wall between two distances. */
   occupied(track: Sample[], s0: number, s1: number, z: number, t: TrackSpec): V2[] {
-    const wall = this.chunks.flat().filter((p) => p.s >= s0 - 2 && p.s <= s1 + 2);
-    const reach = t.rc + 3.2;
+    const wall = this.chunks.flat().filter((p) => p.s >= s0 - 4 && p.s <= s1 + 4);
+    const reach = t.rc + 4;
     const out: V2[] = [];
     for (const q of track) {
       if (z - q.z < t.clear * 0.7) continue;
@@ -226,11 +226,13 @@ function freeRanges(lo: number, hi: number, taken: V2[]): V2[] {
 export interface BuildOptions {
   /** Skip the arcades' windows: faster, and the marble does not notice. */
   windows?: boolean;
+  /** Spots that floated in an earlier build: no windows around them. */
+  solid?: readonly { at: readonly [number, number, number] }[];
 }
 
 /** Builds the run as one solid. The caller frees the result. */
 export function buildRun(k: ManifoldToplevel, plan: Plan, options: BuildOptions = {}): Manifold {
-  const { windows = true } = options;
+  const { windows = true, solid = [] } = options;
   const { Manifold: M } = k;
   const t = plan.track;
   const arena = new Arena();
@@ -273,7 +275,8 @@ export function buildRun(k: ManifoldToplevel, plan: Plan, options: BuildOptions 
     }
   }
   const all = plan.pieces.flatMap((p) => p.chunks.flat());
-  for (const run of runs) if (run.chunks.length > 0) arcade(k, arena, add, run, all, t, windows);
+  for (const run of runs)
+    if (run.chunks.length > 0) arcade(k, arena, add, run, all, t, windows, solid);
 
   start(k, add, cut, plan, t);
   finish(k, add, cut, plan);
@@ -349,6 +352,7 @@ function arcade(
   track: Sample[],
   t: TrackSpec,
   windows: boolean,
+  solid: NonNullable<BuildOptions['solid']>,
 ): void {
   const half = t.curtain / 2;
   const holes: { from: number; to: number; hole: Manifold }[] = [];
@@ -366,6 +370,11 @@ function arcade(
           const height = b - a;
           const width = Math.min(pitch - 4.4, height * 0.95);
           if (height < 9 || width < 7) continue;
+          const spoiled = solid.some(
+            ({ at }) =>
+              dist(at[0], at[1], span.x, span.y) < pitch * 0.75 && at[2] > a - 8 && at[2] < b + 8,
+          );
+          if (spoiled) continue;
           const hole = arena.keep(archPrism(k, span, a, archPolygon(width, height), 7));
           holes.push({ from: s0, to: s0 + pitch, hole });
         }

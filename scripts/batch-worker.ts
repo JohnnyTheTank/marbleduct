@@ -1,39 +1,54 @@
 import { parentPort } from 'node:worker_threads';
-import { buildRun, toMesh } from '../src/core/geometry.ts';
-import { loadKernel } from '../src/core/kernel.ts';
-import { SIZES, type SizeId, trackSpec } from '../src/core/params.ts';
-import { planRun } from '../src/core/planner.ts';
-import { loadPhysics, rollMarble } from '../src/core/sim.ts';
+import { generate, type Stage } from '../src/core/generate.ts';
+import type { SizeId } from '../src/core/params.ts';
 
-const k = await loadKernel();
-await loadPhysics();
-parentPort?.on('message', ({ seed, size }: { seed: string; size: SizeId }) => {
-  const plan = planRun(seed, SIZES[size], trackSpec());
-  if (!plan) return parentPort?.postMessage({ seed, size, outcome: 'noplan' });
+parentPort?.on('message', async ({ seed, size }: { seed: string; size: SizeId }) => {
   const t0 = performance.now();
-  const solid = buildRun(k, plan, { windows: false });
-  const mesh = toMesh(solid);
-  solid.delete();
-  const t1 = performance.now();
-  const r = rollMarble(mesh, plan, {});
-  const t2 = performance.now();
-  let where = '';
-  for (const p of plan.pieces) {
-    const last = p.chunks[p.chunks.length - 1];
-    where = p.kind;
-    if (last[last.length - 1].s >= r.s) break;
+  const rejections: string[] = [];
+  let repairs = 0;
+  let last = '';
+  try {
+    const run = await generate(seed, {
+      size,
+      onStage: (s: Stage) => {
+        if (s.id === 'checked') {
+          repairs += s.repairs;
+          last = s.check.floating
+            .map((f) => `${f.at.map(Math.round)}+${f.height.toFixed(1)}`)
+            .join(' ');
+        }
+        if (s.id === 'rejected')
+          rejections.push(s.reason === 'floating' ? `floating ${last}` : 'stress');
+      },
+    });
+    const d = run.solid;
+    parentPort?.postMessage({
+      seed,
+      size,
+      ok: true,
+      rejections,
+      repairs,
+      ms: performance.now() - t0,
+      length: run.plan.length,
+      time: run.report.trials[0].result.time,
+      top: Math.max(...run.report.trials.map((t) => t.result.topSpeed)),
+      volume: d.volume / 1000,
+      dims: d.size,
+      triangles: d.mesh.indices.length / 3,
+      bodies: d.bodies,
+      overhang: run.check.worstOverhang,
+      floating: run.check.floating[0]?.height ?? 0,
+      kinds: run.plan.pieces.map((p) => p.kind),
+    });
+  } catch (e) {
+    parentPort?.postMessage({
+      seed,
+      size,
+      ok: false,
+      rejections,
+      repairs,
+      error: String(e),
+      ms: performance.now() - t0,
+    });
   }
-  parentPort?.postMessage({
-    seed,
-    size,
-    outcome: r.outcome,
-    where,
-    time: r.time,
-    top: r.topSpeed,
-    length: plan.length,
-    at: r.at.map(Math.round),
-    kinds: plan.pieces.map((p) => p.kind),
-    buildMs: t1 - t0,
-    simMs: t2 - t1,
-  });
 });

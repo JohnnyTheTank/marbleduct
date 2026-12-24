@@ -1,13 +1,20 @@
-/** Rolls one marble through many runs: npx tsx scripts/batch.ts <count> [sizes] */
+/**
+ * Generates many runs in parallel and reports how often the first plan holds up.
+ * npx tsx scripts/batch.ts <count> [sizes] [--from=0] [--json=file] [-v]
+ */
+import { writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 
-const count = Number(process.argv[2] ?? 60);
-const sizes = (process.argv[3] ?? 's,m,l').split(',');
-const verbose = process.argv.includes('-v');
-const jobs = sizes.flatMap((size) =>
-  Array.from({ length: count }, (_, i) => ({ seed: `seed ${i}`, size })),
-);
+const flag = (name: string) =>
+  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const plain = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+const count = Number(plain[0] ?? 40);
+const sizes = (plain[1] ?? 's,m,l').split(',');
+const from = Number(flag('from') ?? 0);
+const jobs = Array.from({ length: count }, (_, i) =>
+  sizes.map((size) => ({ seed: `seed ${from + i}`, size })),
+).flat();
 const total = jobs.length;
 const results: any[] = [];
 const t0 = performance.now();
@@ -31,29 +38,44 @@ await new Promise<void>((resolve) => {
   }
 });
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+const max = (xs: number[]) => xs.reduce((a, b) => Math.max(a, b), 0);
 for (const size of sizes) {
   const rs = results.filter((r) => r.size === size);
-  const by: Record<string, number> = {};
-  for (const r of rs) {
-    const key = r.outcome === 'finished' ? 'finished' : `${r.outcome}@${r.where}`;
-    by[key] = (by[key] ?? 0) + 1;
-  }
-  const ok = rs.filter((r) => r.outcome === 'finished');
+  const ok = rs.filter((r) => r.ok);
+  const reasons: Record<string, number> = {};
+  for (const r of rs)
+    for (const x of r.rejections) reasons[x.split(' ')[0]] = (reasons[x.split(' ')[0]] ?? 0) + 1;
   console.log(
-    size,
-    `${ok.length}/${rs.length}`,
-    by,
+    `${size}: ${ok.length}/${rs.length} runs, first plan ${rs.filter((r) => r.ok && r.rejections.length === 0).length},`,
+    'rejected',
+    reasons,
+    'repairs',
+    rs.reduce((a, r) => a + r.repairs, 0),
+    '| length',
+    mean(ok.map((r) => r.length)).toFixed(0),
     'time',
     mean(ok.map((r) => r.time)).toFixed(1),
-    'top m/s',
-    mean(ok.map((r) => r.top / 1000)).toFixed(2),
-    'build',
-    mean(rs.map((r) => r.buildMs)).toFixed(0),
-    'sim',
-    mean(rs.map((r) => r.simMs)).toFixed(0),
+    'top',
+    max(ok.map((r) => r.top)).toFixed(0),
+    'cm3',
+    mean(ok.map((r) => r.volume)).toFixed(0),
+    'max size',
+    [0, 1, 2].map((i) => max(ok.map((r) => r.dims[i])).toFixed(0)).join('x'),
+    'overhang',
+    max(ok.map((r) => r.overhang)).toFixed(0),
+    'floating',
+    max(ok.map((r) => r.floating)).toFixed(1),
+    'bodies',
+    max(ok.map((r) => r.bodies)),
+    'tri',
+    max(ok.map((r) => r.triangles)),
+    'ms',
+    mean(rs.map((r) => r.ms)).toFixed(0),
   );
 }
-if (verbose)
-  for (const r of results.filter((r) => r.outcome !== 'finished'))
-    console.log(r.size, r.seed, r.outcome, r.where, r.at?.join(','), r.kinds?.join(' '));
+if (process.argv.includes('-v'))
+  for (const r of results.filter((r) => r.rejections.length || !r.ok))
+    console.log(r.size, r.seed, r.ok ? '' : r.error, r.rejections.join(' / '));
+const json = flag('json');
+if (json) writeFileSync(json, JSON.stringify(results));
 console.log(((performance.now() - t0) / 1000).toFixed(1), 's');

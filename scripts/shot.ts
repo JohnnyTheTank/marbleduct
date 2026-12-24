@@ -20,14 +20,14 @@ console.log(
   'bodies',
   d.bodies,
   'floating',
-  c.floating.map((p) => p.map((x) => +x.toFixed(1))),
+  c.floating.map((p) => [...p.at, p.height].map((x) => +x.toFixed(1))),
 );
 writeFileSync(
   `${out}.json`,
   JSON.stringify({
     p: [...d.mesh.positions].map((x) => +x.toFixed(3)),
     i: [...d.mesh.indices],
-    f: c.floating,
+    f: c.floating.map((p) => p.at),
   }),
 );
 writeFileSync(

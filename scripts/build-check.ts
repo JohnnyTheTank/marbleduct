@@ -41,7 +41,7 @@ for (const id of sizes) {
       c.floating.length,
       c.floating
         .slice(0, 4)
-        .map((p) => p.map((x) => x.toFixed(1)).join(','))
+        .map((p) => `${p.at.map((x) => x.toFixed(0)).join(',')}+${p.height.toFixed(1)}`)
         .join(' '),
       '| parts',
       m
