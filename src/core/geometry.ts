@@ -1,0 +1,667 @@
+/**
+ * Turns a plan into one watertight, support-free solid.
+ *
+ * Solids first: every channel is a hexagonal gutter whose underside runs down at 45 degrees into a
+ * thin arcade wall that reaches the bed. Cuts last: the tunnel a marble needs is swept along the whole
+ * centre line and subtracted from everything at once. Its roof is a 45 degree gable, so wherever a wall
+ * crosses an older track, the crossing prints as an arch and the marble has room by construction.
+ */
+import { clamp, cos, dist, lerp, PI, sin, TAU } from './dmath.ts';
+import type { Manifold, ManifoldToplevel } from './kernel.ts';
+import type { TrackSpec } from './params.ts';
+import { funnelSurface, HOPPER_HEIGHT, HOPPER_RADIUS } from './planner.ts';
+import type { FunnelInfo, HelixInfo, Piece, Plan, Sample } from './types.ts';
+
+type V2 = [number, number];
+type V3 = [number, number, number];
+
+export const FOOT = 1.6;
+const FOOT_HALF = 6.5;
+/** Spacing and storey height of the arcades. */
+const ARCH_PITCH = 26;
+const STOREY = 46;
+const FINISH_WALL = 14;
+
+export interface MeshData {
+  positions: Float32Array;
+  indices: Uint32Array;
+}
+
+export interface Solid {
+  mesh: MeshData;
+  volume: number;
+  size: V3;
+  min: V3;
+  max: V3;
+  bodies: number;
+  genus: number;
+}
+
+export function toMesh(m: Manifold): MeshData {
+  const mesh = m.getMesh();
+  const n = mesh.vertProperties.length / mesh.numProp;
+  const positions = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    positions[i * 3] = mesh.vertProperties[i * mesh.numProp];
+    positions[i * 3 + 1] = mesh.vertProperties[i * mesh.numProp + 1];
+    positions[i * 3 + 2] = mesh.vertProperties[i * mesh.numProp + 2];
+  }
+  return { positions, indices: new Uint32Array(mesh.triVerts) };
+}
+
+/** Collects everything the kernel allocates, so that it can be freed in one go. */
+class Arena {
+  // A set, because the union of a single part is that part itself.
+  private readonly items = new Set<Manifold>();
+  keep(m: Manifold): Manifold {
+    this.items.add(m);
+    return m;
+  }
+  free(): void {
+    for (const m of this.items) m.delete();
+    this.items.clear();
+  }
+}
+
+/** Neighbouring sweeps overlap by this much: faces that merely touch can leave a skin behind. */
+const OVERLAP = 0.3;
+
+/** Sweeps a convex profile, given counter-clockwise in (left, up), along the samples. */
+function sweep(k: ManifoldToplevel, line: Sample[], profile: (p: Sample) => V2[]): Manifold {
+  const samples = [
+    extend(line[1], line[0]),
+    ...line,
+    extend(line[line.length - 2], line[line.length - 1]),
+  ];
+  const rings = samples.map(profile);
+  const m = rings[0].length;
+  const verts = new Float32Array(samples.length * m * 3);
+  samples.forEach((p, i) => {
+    const nx = -sin(p.h);
+    const ny = cos(p.h);
+    rings[i].forEach(([u, v], j) => {
+      const o = (i * m + j) * 3;
+      verts[o] = p.x + nx * u;
+      verts[o + 1] = p.y + ny * u;
+      verts[o + 2] = p.z + v;
+    });
+  });
+  const tris: number[] = [];
+  const last = samples.length - 1;
+  for (let i = 0; i < last; i++) {
+    for (let j = 0; j < m; j++) {
+      const a = i * m + j;
+      const b = i * m + ((j + 1) % m);
+      const c = b + m;
+      const d = a + m;
+      tris.push(a, b, c, a, c, d);
+    }
+  }
+  for (let j = 1; j < m - 1; j++) {
+    tris.push(0, j + 1, j);
+    tris.push(last * m, last * m + j, last * m + j + 1);
+  }
+  return new k.Manifold(
+    new k.Mesh({ numProp: 3, vertProperties: verts, triVerts: new Uint32Array(tris) }),
+  );
+}
+
+/** The point `OVERLAP` past `end`, on the line that comes from `before`. */
+function extend(before: Sample, end: Sample): Sample {
+  const f = OVERLAP / Math.max(1e-6, dist(before.x, before.y, end.x, end.y));
+  return {
+    ...end,
+    x: end.x + (end.x - before.x) * f,
+    y: end.y + (end.y - before.y) * f,
+    z: end.z + (end.z - before.z) * f,
+  };
+}
+
+/** The marble's tunnel: round below, a 45 degree gable above. */
+export function tunnelProfile(r: number, segments = 30): V2[] {
+  const out: V2[] = [];
+  const from = (3 * PI) / 4;
+  const sweepAngle = (3 * PI) / 2;
+  for (let i = 0; i <= segments; i++) {
+    const a = from + (sweepAngle * i) / segments;
+    out.push([cos(a) * r, sin(a) * r]);
+  }
+  out.push([0, r * Math.SQRT2]);
+  return out;
+}
+
+function gutterProfile(t: TrackSpec, p: Sample): V2[] {
+  const half = t.curtain / 2;
+  const shoulder = t.ro * (1 - Math.SQRT2);
+  return [
+    [-half, -t.keel],
+    [half, -t.keel],
+    [t.ro, shoulder],
+    [t.ro, p.wl],
+    [-t.ro, p.wr],
+    [-t.ro, shoulder],
+  ];
+}
+
+/** Pointed arch, nowhere flatter than 45 degrees. Returned counter-clockwise, sill first. */
+export function archPolygon(width: number, height: number): V2[] {
+  const half = width / 2;
+  const rise = clamp(height * 0.62, half, width * 1.05);
+  const spring = height - rise;
+  const power = clamp(rise / half, 1, 2.1);
+  const right: V2[] = [];
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    right.push([half * (1 - t ** power), spring + rise * t]);
+  }
+  const left = right.map(([x, y]): V2 => [-x, y]).reverse();
+  return [[-half, 0], [half, 0], ...right, [0, height], ...left];
+}
+
+/** A stretch of track that stands on an unbroken arcade wall. */
+class WallRun {
+  readonly chunks: Sample[][] = [];
+
+  get first(): Sample {
+    return this.chunks[0][0];
+  }
+
+  get last(): Sample {
+    const chunk = this.chunks[this.chunks.length - 1];
+    return chunk[chunk.length - 1];
+  }
+
+  /** Lowest centre line between two distances, and the pose in the middle. */
+  span(s0: number, s1: number): { z: number; x: number; y: number; h: number } {
+    const all = this.chunks.flat();
+    const sm = (s0 + s1) / 2;
+    let z = Number.POSITIVE_INFINITY;
+    let mid = 0;
+    for (let i = 0; i < all.length; i++) {
+      const next = all[Math.min(i + 1, all.length - 1)];
+      const prev = all[Math.max(i - 1, 0)];
+      if (next.s >= s0 && prev.s <= s1) z = Math.min(z, all[i].z);
+      if (all[i].s <= sm) mid = i;
+    }
+    const a = all[mid];
+    const b = all[Math.min(mid + 1, all.length - 1)];
+    const f = b.s > a.s ? clamp((sm - a.s) / (b.s - a.s), 0, 1) : 0;
+    return { z, x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), h: lerp(a.h, b.h, f) };
+  }
+
+  /** Height ranges in which other tracks run through the wall between two distances. */
+  occupied(track: Sample[], s0: number, s1: number, z: number, t: TrackSpec): V2[] {
+    const wall = this.chunks.flat().filter((p) => p.s >= s0 - 2 && p.s <= s1 + 2);
+    const reach = t.rc + 3.2;
+    const out: V2[] = [];
+    for (const q of track) {
+      if (z - q.z < t.clear * 0.7) continue;
+      for (const p of wall) {
+        if (dist(p.x, p.y, q.x, q.y) < reach) {
+          out.push([q.z - t.keel - 1, q.z + t.apex + 3]);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+}
+
+/** Free parts of [lo, hi] after removing the taken ranges. */
+function freeRanges(lo: number, hi: number, taken: V2[]): V2[] {
+  let ranges: V2[] = [[lo, hi]];
+  for (const [a, b] of taken) {
+    ranges = ranges.flatMap(([x, y]): V2[] => {
+      if (b <= x || a >= y) return [[x, y]];
+      const out: V2[] = [];
+      if (a > x) out.push([x, a]);
+      if (b < y) out.push([b, y]);
+      return out;
+    });
+  }
+  return ranges;
+}
+
+export interface BuildOptions {
+  /** Skip the arcades' windows: faster, and the marble does not notice. */
+  windows?: boolean;
+}
+
+/** Builds the run as one solid. The caller frees the result. */
+export function buildRun(k: ManifoldToplevel, plan: Plan, options: BuildOptions = {}): Manifold {
+  const { windows = true } = options;
+  const { Manifold: M } = k;
+  const t = plan.track;
+  const arena = new Arena();
+  const solids: Manifold[] = [];
+  const cuts: Manifold[] = [];
+  const add = (m: Manifold) => solids.push(arena.keep(m));
+  const cut = (m: Manifold) => cuts.push(arena.keep(m));
+  const runs: WallRun[] = [new WallRun()];
+  const tunnel = tunnelProfile(t.rc);
+
+  for (const line of tunnelLines(plan.pieces)) cut(sweep(k, line, () => tunnel));
+  for (const piece of plan.pieces) {
+    for (const chunk of splitChunks(piece)) {
+      add(sweep(k, chunk, (p) => gutterProfile(t, p)));
+      if (piece.sink) {
+        const sink = piece.sink;
+        add(
+          sweep(k, chunk, (p) =>
+            gutterProfile(t, { ...p, wl: 0, wr: 0 }).map(([u, v]) => [u, v - sink]),
+          ),
+        );
+        // Coming off the step above, the marble is still that much higher.
+        cut(sweep(k, chunk, () => tunnel.map(([u, v]) => [u, v + sink])));
+      }
+      const turn = piece.helix ? TAU * piece.helix.r : 0;
+      const end = lastSample(piece).s;
+      // On a helix only the lowest turn stands on a wall, the turns above stand on it.
+      const walled = piece.helix ? chunk.filter((p) => end - p.s <= turn + 1) : chunk;
+      if (walled.length > 1) {
+        const run = runs[runs.length - 1];
+        const gap = run.chunks.length > 0 && walled[0].s - run.last.s > 0.01;
+        if (gap) runs.push(new WallRun());
+        runs[runs.length - 1].chunks.push(walled);
+      }
+    }
+    if (piece.helix) helixTower(k, arena, add, piece, piece.helix, t, windows);
+    if (piece.funnel) {
+      funnel(k, add, cut, piece.funnel, t);
+      runs.push(new WallRun());
+    }
+  }
+  const all = plan.pieces.flatMap((p) => p.chunks.flat());
+  for (const run of runs) if (run.chunks.length > 0) arcade(k, arena, add, run, all, t, windows);
+
+  start(k, add, cut, plan, t);
+  finish(k, add, cut, plan);
+
+  const body = arena.keep(M.union(solids));
+  const voids = arena.keep(M.union(cuts));
+  const carved = arena.keep(body.subtract(voids));
+  const trimmed = arena.keep(carved.trimByPlane([0, 0, 1], 0));
+  const result = largestBody(arena, trimmed);
+  arena.free();
+  return result;
+}
+
+/** Where walls and tunnels graze each other, crumbs can come loose. They are no part of the run. */
+function largestBody(arena: Arena, solid: Manifold): Manifold {
+  const parts = solid.decompose();
+  if (parts.length === 1) return parts[0];
+  let best = parts[0];
+  for (const part of parts) if (part.volume() > best.volume()) best = part;
+  for (const part of parts) if (part !== best) arena.keep(part);
+  return best;
+}
+
+function lastSample(piece: Piece): Sample {
+  const chunk = piece.chunks[piece.chunks.length - 1];
+  return chunk[chunk.length - 1];
+}
+
+/** Centre lines as long as the marble rolls without a step or a fall, so tunnels have no joints. */
+function tunnelLines(pieces: Piece[]): Sample[][] {
+  const out: Sample[][] = [];
+  let open: Sample[] | null = null;
+  for (const piece of pieces) {
+    for (const chunk of piece.chunks) {
+      const last: Sample | undefined = open?.[open.length - 1];
+      const joined =
+        last !== undefined &&
+        dist(last.x, last.y, chunk[0].x, chunk[0].y) < 0.01 &&
+        Math.abs(last.z - chunk[0].z) < 0.01;
+      if (joined && open) open.push(...chunk.slice(1));
+      else {
+        open = [...chunk];
+        out.push(open);
+      }
+    }
+    if (piece.funnel) open = null;
+  }
+  return out;
+}
+
+/** Long bends are cut up so that no sweep touches itself. */
+function splitChunks(piece: Piece): Sample[][] {
+  const out: Sample[][] = [];
+  for (const chunk of piece.chunks) {
+    let from = 0;
+    for (let i = 1; i < chunk.length; i++) {
+      if (Math.abs(chunk[i].h - chunk[from].h) > 2.6 || chunk[i].s - chunk[from].s > 110) {
+        out.push(chunk.slice(from, i + 1));
+        from = i;
+      }
+    }
+    if (chunk.length - from > 1) out.push(chunk.slice(from));
+  }
+  return out;
+}
+
+/** The wall that carries a stretch of track, with a foot on the bed and pointed arches in storeys. */
+function arcade(
+  k: ManifoldToplevel,
+  arena: Arena,
+  add: (m: Manifold) => void,
+  run: WallRun,
+  track: Sample[],
+  t: TrackSpec,
+  windows: boolean,
+): void {
+  const half = t.curtain / 2;
+  const holes: { from: number; to: number; hole: Manifold }[] = [];
+  if (windows) {
+    const from = run.first.s;
+    const length = run.last.s - from - 4;
+    const count = Math.max(1, Math.round(length / ARCH_PITCH));
+    const pitch = length / count;
+    for (let i = 0; i < count; i++) {
+      const s0 = from + 2 + i * pitch;
+      const span = run.span(s0, s0 + pitch);
+      const taken = run.occupied(track, s0, s0 + pitch, span.z, t);
+      for (const [lo, hi] of storeys(span.z - t.keel - 1.4)) {
+        for (const [a, b] of freeRanges(lo, hi, taken)) {
+          const height = b - a;
+          const width = Math.min(pitch - 4.4, height * 0.95);
+          if (height < 9 || width < 7) continue;
+          const hole = arena.keep(archPrism(k, span, a, archPolygon(width, height), 7));
+          holes.push({ from: s0, to: s0 + pitch, hole });
+        }
+      }
+    }
+  }
+  for (const chunk of run.chunks) {
+    add(
+      sweep(k, chunk, (p) => [
+        [-FOOT_HALF, -p.z],
+        [FOOT_HALF, -p.z],
+        [FOOT_HALF, FOOT - p.z],
+        [-FOOT_HALF, FOOT - p.z],
+      ]),
+    );
+    const plain = sweep(k, chunk, (p) => {
+      const top = Math.max(-t.keel + 0.6, 1 - p.z);
+      return [
+        [-half, -p.z],
+        [half, -p.z],
+        [half, top],
+        [-half, top],
+      ];
+    });
+    const s0 = chunk[0].s;
+    const s1 = chunk[chunk.length - 1].s;
+    const mine = holes.filter((h) => h.to > s0 && h.from < s1).map((h) => h.hole);
+    if (mine.length === 0) {
+      add(plain);
+      continue;
+    }
+    arena.keep(plain);
+    add(plain.subtract(arena.keep(k.Manifold.union(mine))));
+  }
+}
+
+/** Storeys of an arcade below the given height; the top one takes up the remainder. */
+function storeys(ceiling: number): V2[] {
+  const out: V2[] = [];
+  let lo = FOOT;
+  while (ceiling - lo > 9) {
+    let hi = lo + STOREY - 3;
+    if (ceiling - hi < 22) hi = ceiling;
+    out.push([lo, hi]);
+    lo = hi + 3;
+  }
+  return out;
+}
+
+/** A window through a wall: the arch, `depth` to both sides of the centre line. */
+function archPrism(
+  k: ManifoldToplevel,
+  at: { x: number; y: number; h: number },
+  sill: number,
+  arch: V2[],
+  depth: number,
+): Manifold {
+  const tx = cos(at.h);
+  const ty = sin(at.h);
+  const points: V3[] = [];
+  for (const [a, b] of arch) {
+    for (const u of [-depth, depth]) {
+      points.push([at.x + tx * a - ty * u, at.y + ty * a + tx * u, sill + b]);
+    }
+  }
+  return k.Manifold.hull(points);
+}
+
+/**
+ * From the second turn on, a helix stands on two rings of arches above the turn below: the block
+ * between two turns is filled, the marble's tunnel and the windows are cut out of it.
+ */
+function helixTower(
+  k: ManifoldToplevel,
+  arena: Arena,
+  add: (m: Manifold) => void,
+  piece: Piece,
+  helix: HelixInfo,
+  t: TrackSpec,
+  windows: boolean,
+): void {
+  const samples = piece.chunks[0];
+  const turn = TAU * helix.r;
+  const end = samples[samples.length - 1].s;
+  const upper = samples.filter((p) => end - p.s >= turn - 0.01);
+  if (upper.length < 3) return;
+  const grade = helix.pitch / turn;
+  const blocks: Manifold[] = [];
+  for (let from = 0; from < upper.length - 1; ) {
+    let to = from + 1;
+    while (to < upper.length - 1 && Math.abs(upper[to].h - upper[from].h) < 2.4) to++;
+    blocks.push(
+      arena.keep(
+        sweep(k, upper.slice(from, to + 1), (p) => [
+          [-t.ro, -helix.pitch],
+          [t.ro, -helix.pitch],
+          [t.ro, p.wl],
+          [-t.ro, p.wr],
+        ]),
+      ),
+    );
+    from = to;
+  }
+  const block = arena.keep(k.Manifold.union(blocks));
+  if (!windows) {
+    add(block);
+    return;
+  }
+  const count = Math.round(turn / 15.5);
+  const step = TAU / count;
+  const inner = helix.r - t.ro - 1;
+  const outer = helix.r + t.ro + 1;
+  const open = 0.72;
+  // Window heights are measured from the centre line of the turn below.
+  const sill = 3.4;
+  const holes: Manifold[] = [];
+  const h0 = upper[0].h;
+  const total = Math.abs(upper[upper.length - 1].h - h0);
+  for (let i = 0; (i + 1) * step <= total + 1e-6; i++) {
+    const turned = (i + 0.5) * step;
+    const z = upper[0].z - grade * helix.r * turned - helix.pitch;
+    // Radial direction from the axis: right of a left turn's heading.
+    const angle = h0 + helix.dir * turned - (helix.dir * PI) / 2;
+    const slopeDrop = (grade * helix.r * step * open) / 2;
+    const top = helix.pitch - t.ro - 1.2 - slopeDrop;
+    const outerWidth = outer * step * open;
+    const arch = archPolygon(outerWidth, top - sill);
+    const points: V3[] = [];
+    for (const [a, b] of arch) {
+      for (const r of [inner, outer]) {
+        const u = (a * r) / outer;
+        points.push([
+          helix.cx + cos(angle) * r - sin(angle) * u,
+          helix.cy + sin(angle) * r + cos(angle) * u,
+          z + sill + b,
+        ]);
+      }
+    }
+    holes.push(arena.keep(k.Manifold.hull(points)));
+  }
+  add(
+    holes.length ? block.subtract(arena.keep(k.Manifold.union(holes))) : block.translate(0, 0, 0),
+  );
+}
+
+/** Revolves an outline given as [radius, height] from the bottom of the axis to its top. */
+function lathe(k: ManifoldToplevel, outline: V2[], x: number, y: number, segments = 64): Manifold {
+  const section = new k.CrossSection([outline]);
+  const solid = section.revolve(segments);
+  section.delete();
+  const moved = solid.translate(x, y, 0);
+  solid.delete();
+  return moved;
+}
+
+/** Round end of a tunnel: the lower half of a ball, as an outline from the axis outwards. */
+function roundEnd(r: number, z: number): V2[] {
+  const out: V2[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = (PI / 2) * (i / 10);
+    out.push([i === 0 ? 0 : sin(a) * r, z - cos(a) * r]);
+  }
+  return out;
+}
+
+function funnel(
+  k: ManifoldToplevel,
+  add: (m: Manifold) => void,
+  cut: (m: Manifold) => void,
+  f: FunnelInfo,
+  t: TrackSpec,
+): void {
+  const surface = (d: number) => f.z + funnelSurface(d, f.hole);
+  const rim = surface(f.r) + 11.5;
+  const lip = 1.8;
+  const outer = f.r + lip;
+  const column = f.hole + 2.4;
+  // Both undersides are 45 degree cones, height = offset + radius.
+  const bowl = surface(f.r) - 2.6 - outer;
+  const end = f.exitZ - column * Math.SQRT2;
+  const low = Math.min(bowl, end);
+  const outline: V2[] = [
+    [0, 0],
+    [t.pillar + 3, 0],
+    [t.pillar + 3, FOOT],
+    [t.pillar, FOOT],
+    [t.pillar, low + t.pillar],
+  ];
+  if (end < bowl) outline.push([column, end + column], [column, bowl + column]);
+  outline.push([outer, bowl + outer], [outer, rim], [0, rim]);
+  add(lathe(k, outline, f.cx, f.cy, 72));
+
+  const inside: V2[] = [...roundEnd(t.rc, f.exitZ), [f.hole, f.exitZ + 1.2]];
+  for (const d of [0, 1.5, 4, 9])
+    inside.push([f.hole + d + (d === 0 ? 0.01 : 0), surface(f.hole + d)]);
+  // Up past the walls of the arriving channel, which reach into the bowl.
+  inside.push([f.r, surface(f.r)], [f.r, rim + 9], [0, rim + 9]);
+  cut(lathe(k, inside, f.cx, f.cy, 72));
+}
+
+function start(
+  k: ManifoldToplevel,
+  add: (m: Manifold) => void,
+  cut: (m: Manifold) => void,
+  plan: Plan,
+  t: TrackSpec,
+): void {
+  const { x, y, z } = plan.start;
+  const top = z + HOPPER_HEIGHT;
+  const outer = HOPPER_RADIUS + 1.8;
+  const tip = z - t.ro * Math.SQRT2;
+  add(
+    lathe(
+      k,
+      [
+        [0, 0],
+        [6, 0],
+        [6, FOOT],
+        [3, FOOT],
+        [3, tip + 3],
+        [t.ro, tip + t.ro],
+        [t.ro, z + 2],
+        [outer, z + 2 + outer - t.ro],
+        [outer, top],
+        [0, top],
+      ],
+      x,
+      y,
+    ),
+  );
+  cut(
+    lathe(
+      k,
+      [
+        ...roundEnd(t.rc, z),
+        [t.rc, z + 3],
+        [HOPPER_RADIUS, z + 3 + HOPPER_RADIUS - t.rc],
+        [HOPPER_RADIUS, top + 1],
+        [0, top + 1],
+      ],
+      x,
+      y,
+    ),
+  );
+}
+
+function finish(
+  k: ManifoldToplevel,
+  add: (m: Manifold) => void,
+  cut: (m: Manifold) => void,
+  plan: Plan,
+): void {
+  const { x, y, r } = plan.finish;
+  add(
+    lathe(
+      k,
+      [
+        [0, 0],
+        [r + 2, 0],
+        [r + 2, FINISH_WALL],
+        [0, FINISH_WALL],
+      ],
+      x,
+      y,
+      96,
+    ),
+  );
+  cut(
+    lathe(
+      k,
+      [
+        [0, 2],
+        [r - 1, 2],
+        [r, 3],
+        [r, FINISH_WALL + 30],
+        [0, FINISH_WALL + 30],
+      ],
+      x,
+      y,
+      96,
+    ),
+  );
+}
+
+export function describe(solid: Manifold): Solid {
+  const box = solid.boundingBox();
+  const parts = solid.decompose();
+  const bodies = parts.length;
+  for (const p of parts) p.delete();
+  return {
+    mesh: toMesh(solid),
+    volume: solid.volume(),
+    min: [...box.min] as V3,
+    max: [...box.max] as V3,
+    size: [box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]],
+    bodies,
+    genus: solid.genus(),
+  };
+}
