@@ -7,10 +7,11 @@
  * crosses an older track, the crossing prints as an arch and the marble has room by construction.
  */
 import { clamp, cos, dist, lerp, PI, sin, TAU } from './dmath.ts';
+import { flipperPocket } from './flipper.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import type { TrackSpec } from './params.ts';
 import { FINISH_WALL, funnelSurface } from './planner.ts';
-import type { FunnelInfo, HelixInfo, Piece, Plan, Sample } from './types.ts';
+import type { FunnelInfo, HelixInfo, Piece, Plan, Sample, SwitchInfo } from './types.ts';
 
 type V2 = [number, number];
 type V3 = [number, number, number];
@@ -240,9 +241,21 @@ export function buildRun(k: ManifoldToplevel, plan: Plan, options: BuildOptions 
   const add = (m: Manifold) => solids.push(arena.keep(m));
   const cut = (m: Manifold) => cuts.push(arena.keep(m));
   const runs: WallRun[] = [new WallRun()];
+  const lanes: WallRun[] = [];
   const tunnel = tunnelProfile(t.rc);
 
   for (const line of tunnelLines(plan.pieces)) cut(sweep(k, line, () => tunnel));
+  for (const { lane, fork } of plan.pieces) {
+    if (!lane || !fork) continue;
+    const alone: Piece = { kind: 'switch', chunks: [lane] };
+    cut(sweep(k, lane, () => tunnel));
+    for (const chunk of splitChunks(alone)) add(sweep(k, chunk, (p) => gutterProfile(t, p)));
+    const run = new WallRun();
+    run.chunks.push(...splitChunks(alone));
+    lanes.push(run);
+    island(k, add, fork, t);
+    cut(flipperPocket(k, t, fork));
+  }
   for (const piece of plan.pieces) {
     for (const chunk of splitChunks(piece)) {
       add(sweep(k, chunk, (p) => gutterProfile(t, p)));
@@ -273,8 +286,8 @@ export function buildRun(k: ManifoldToplevel, plan: Plan, options: BuildOptions 
       runs.push(new WallRun());
     }
   }
-  const all = plan.pieces.flatMap((p) => p.chunks.flat());
-  for (const run of runs)
+  const all = plan.pieces.flatMap((p) => [...p.chunks.flat(), ...(p.lane ?? [])]);
+  for (const run of [...runs, ...lanes])
     if (run.chunks.length > 0) arcade(k, arena, add, run, all, t, windows, solid);
 
   start(k, add, cut, plan, t);
@@ -573,6 +586,36 @@ function funnel(
   // Up past the walls of the arriving channel, which reach into the bowl.
   inside.push([f.r, surface(f.r)], [f.r, rim + 9], [0, rim + 9]);
   cut(lathe(k, inside, f.cx, f.cy, 72));
+}
+
+/** The tip of a switch's island, on a pillar of its own: it carries the flipper's pin. */
+function island(
+  k: ManifoldToplevel,
+  add: (m: Manifold) => void,
+  fork: SwitchInfo,
+  t: TrackSpec,
+): void {
+  const r = 9;
+  const top = fork.z + t.rc * 0.7;
+  const under = fork.z - 5;
+  const low = under - (r - t.pillar);
+  add(
+    lathe(
+      k,
+      [
+        [0, 0],
+        [t.pillar + 3, 0],
+        [t.pillar + 3, FOOT],
+        [t.pillar, FOOT],
+        [t.pillar, low],
+        [r, under],
+        [r, top],
+        [0, top],
+      ],
+      fork.x,
+      fork.y,
+    ),
+  );
 }
 
 function start(

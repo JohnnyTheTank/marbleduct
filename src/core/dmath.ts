@@ -32,6 +32,28 @@ export function cos(a: number): number {
   return sin(a + PI / 2);
 }
 
+function atan(z: number): number {
+  if (z < 0) return -atan(-z);
+  if (z > 1) return PI / 2 - atan(1 / z);
+  // Halving the angle twice brings the series down to a few terms.
+  const a = z / (1 + Math.sqrt(1 + z * z));
+  const b = a / (1 + Math.sqrt(1 + a * a));
+  const b2 = b * b;
+  let sum = 0;
+  for (let n = 23; n >= 1; n -= 2) sum = 1 / n - b2 * sum;
+  return 4 * b * sum;
+}
+
+export function atan2(y: number, x: number): number {
+  if (x > 0) return atan(y / x);
+  if (x < 0) return y >= 0 ? atan(y / x) + PI : atan(y / x) - PI;
+  return y > 0 ? PI / 2 : y < 0 ? -PI / 2 : 0;
+}
+
+export function acos(c: number): number {
+  return atan2(Math.sqrt(Math.max(0, 1 - c * c)), c);
+}
+
 export function dist(ax: number, ay: number, bx: number, by: number): number {
   const dx = ax - bx;
   const dy = ay - by;

@@ -4,9 +4,11 @@
  * The collider is the exported mesh itself, not a simplified stand-in, so what the simulation passes is
  * what the printer makes. Rapier works in centimetres here, everything outside in millimetres.
  */
-import type { RigidBody, World } from '@dimforge/rapier3d-compat';
+import type { RevoluteImpulseJoint, RigidBody, World } from '@dimforge/rapier3d-compat';
+import { flipperOutlines, flipperSpec } from './flipper.ts';
 import type { MeshData } from './geometry.ts';
-import type { Plan } from './types.ts';
+import type { TrackSpec } from './params.ts';
+import type { Plan, SwitchInfo } from './types.ts';
 
 export const SIM_DT = 1 / 600;
 const CM = 0.1;
@@ -35,6 +37,13 @@ export const DEFAULT_SURFACE: Surface = { friction: 0.35, restitution: 0.3, roll
 
 const GLASS_FRICTION = 0.15;
 
+/** Collision groups, as memberships and filter: a flipper meets marbles and nothing else. */
+const FIXED = 0x0001ffff;
+const FLIPPER = 0x00020004;
+
+/** Friction of the flipper on its pin, as a rate at which its spin fades per second. */
+const FLIPPER_DRAG = 9;
+
 export interface Marble {
   body: RigidBody;
   radius: number;
@@ -43,6 +52,7 @@ export interface Marble {
 export class MarbleWorld {
   readonly world: World;
   readonly marbles: Marble[] = [];
+  readonly flippers: RigidBody[] = [];
   private readonly surface: Surface;
   private readonly spin = { x: 0, y: 0, z: 0 };
 
@@ -53,7 +63,52 @@ export class MarbleWorld {
     this.world.integrationParameters.numSolverIterations = 4;
     if (mesh) this.addMesh(mesh);
     const floor = RAPIER.ColliderDesc.cuboid(200, 200, 1).setTranslation(0, 0, -1);
-    this.world.createCollider(floor.setFriction(0.5).setRestitution(0.2));
+    this.world.createCollider(floor.setFriction(0.5).setRestitution(0.2).setCollisionGroups(FIXED));
+  }
+
+  /** Puts a flipper on its pin, with the tongue to the left (1) or to the right (-1). */
+  addFlipper(at: SwitchInfo, track: TrackSpec, side: 1 | -1 = 1): void {
+    const f = flipperSpec(track);
+    const place = { x: at.x * CM, y: at.y * CM, z: at.z * CM };
+    const turn = (a: number) => ({ x: 0, y: 0, z: Math.sin(a / 2), w: Math.cos(a / 2) });
+    const base = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed()
+        .setTranslation(place.x, place.y, place.z)
+        .setRotation(turn(at.h)),
+    );
+    // Seen from above, a tongue to the left is a turn to the right.
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(place.x, place.y, place.z)
+        .setRotation(turn(at.h - side * f.swing))
+        .setAngularDamping(FLIPPER_DRAG)
+        .setCanSleep(false),
+    );
+    for (const outline of flipperOutlines(f)) {
+      const points = outline.flatMap(([x, y]) => [
+        ...[x * CM, y * CM, f.bottom * CM],
+        ...[x * CM, y * CM, f.top * CM],
+      ]);
+      const shape = RAPIER.ColliderDesc.convexHull(new Float32Array(points));
+      if (!shape) continue;
+      this.world.createCollider(
+        shape
+          .setDensity(1.24)
+          .setFriction(this.surface.friction)
+          .setRestitution(0.1)
+          .setCollisionGroups(FLIPPER),
+        body,
+      );
+    }
+    const none = { x: 0, y: 0, z: 0 };
+    const joint = this.world.createImpulseJoint(
+      RAPIER.JointData.revolute(none, none, { x: 0, y: 0, z: 1 }),
+      base,
+      body,
+      true,
+    ) as RevoluteImpulseJoint;
+    joint.setLimits(-f.swing, f.swing);
+    this.flippers.push(body);
   }
 
   addMesh(mesh: MeshData): void {
@@ -68,7 +123,8 @@ export class MarbleWorld {
       desc
         .setFriction(this.surface.friction)
         .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max)
-        .setRestitution(this.surface.restitution),
+        .setRestitution(this.surface.restitution)
+        .setCollisionGroups(FIXED),
     );
   }
 
@@ -152,6 +208,7 @@ export interface RunOptions {
 /** Rolls one marble, or two, and reports how it went. */
 export function rollMarble(mesh: MeshData, plan: Plan, options: RunOptions = {}): RunResult {
   const world = new MarbleWorld(mesh, options.surface);
+  for (const { fork } of plan.pieces) if (fork) world.addFlipper(fork, plan.track);
   const { record = false, maxTime = 12 + plan.length / 40, offset = [0, 0], partner } = options;
   const radius = options.radius ?? plan.track.ball;
   const samples = plan.pieces.flatMap((p) => p.chunks.flat());

@@ -59,6 +59,9 @@ export interface Piece {
   funnel?: FunnelInfo;
   /** Height of a step: the channel's underside is that much lower, so that the risers are closed. */
   sink?: number;
+  /** The second lane of a switch; the first one is in `chunks`. */
+  lane?: Sample[];
+  fork?: SwitchInfo;
 }
 
 export interface Bowl {
@@ -67,13 +70,8 @@ export interface Bowl {
   r: number;
 }
 
-/** A branch that leaves the main track at a switch and drops back onto it further down. */
-export interface Branch {
-  pieces: Piece[];
-}
-
 export interface SwitchInfo {
-  /** Pivot of the flipper. */
+  /** The flipper's pin, and the height of the centre lines beside it. */
   x: number;
   y: number;
   z: number;
@@ -98,8 +96,6 @@ export interface Plan {
   pieces: Piece[];
   start: Start;
   finish: Bowl;
-  branch?: Branch;
-  switch?: SwitchInfo;
   /** Length of the main track. */
   length: number;
   drop: number;

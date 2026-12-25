@@ -6,28 +6,28 @@
  * questions per piece: is there enough height where it crosses older track, and can the arcade wall
  * below it reach the bed? Dead ends are undone step by step.
  */
+import { arc, downhill, line, type P } from './curves.ts';
 import { clamp, cos, dist, PI, sin, smooth, TAU } from './dmath.ts';
 import type { SizeSpec, TrackSpec } from './params.ts';
 import { createRng, type Rng } from './rng.ts';
-import type { Bowl, FunnelInfo, HelixInfo, Piece, PieceKind, Plan, Sample } from './types.ts';
+import type {
+  Bowl,
+  FunnelInfo,
+  HelixInfo,
+  Piece,
+  PieceKind,
+  Plan,
+  Sample,
+  SwitchInfo,
+} from './types.ts';
 
 export const NAMEPLATE_DEPTH = 15;
 export const FINISH_RADIUS = 24;
 /** Height of the finish bowl's wall. */
 export const FINISH_WALL = 14;
-const STEP = 2.5;
 const BUDGET = 700;
 /** Longest stretch of a wall that may lose its footing to a tunnel below. */
 const MAX_COVER = 28;
-
-/** Point while climbing: heading points uphill. */
-interface P {
-  x: number;
-  y: number;
-  z: number;
-  h: number;
-  k: number;
-}
 
 interface Placed {
   kind: PieceKind;
@@ -36,6 +36,9 @@ interface Placed {
   funnel?: FunnelInfo;
   /** How much lower than usual the underside of the piece reaches. */
   sink?: number;
+  /** The second lane of a switch, and its flipper. */
+  lane?: P[];
+  fork?: SwitchInfo;
 }
 
 interface Obstacle {
@@ -167,7 +170,7 @@ class Climb {
     // Leave the bowl towards the middle of the bed.
     const h = PI / 2 + (bowl.x / edge) * 0.9 + rng.range(-0.5, 0.5);
     this.obstacles.push({ x: bowl.x, y: bowl.y, r: bowl.r + 2, until: 46 });
-    const first = this.line(
+    const first = line(
       {
         x: bowl.x + cos(h) * (bowl.r - 3),
         y: bowl.y + sin(h) * (bowl.r - 3),
@@ -369,7 +372,7 @@ class Climb {
     const tight = this.size.id === 's';
     if (state.away) {
       return rng.chance(0.5)
-        ? { kind: 'straight', chunks: [this.line(this.pose(state), rng.range(44, 60), 0.07)] }
+        ? { kind: 'straight', chunks: [line(this.pose(state), rng.range(44, 60), 0.07)] }
         : this.curve(state, state.away, rng.range(30, 46), rng.pick([90, 120, 150]) * DEG);
     }
     const left = this.top - state.z;
@@ -392,7 +395,7 @@ class Climb {
       case 'straight':
         return {
           kind: 'straight',
-          chunks: [this.line(this.pose(state), rng.range(14, 72), rng.range(0.048, 0.066))],
+          chunks: [line(this.pose(state), rng.range(14, 72), rng.range(0.048, 0.066))],
         };
       case 'wave':
         return this.wave(state);
@@ -416,45 +419,10 @@ class Climb {
     return { x: state.x, y: state.y, z: state.z, h: state.h, k: 0 };
   }
 
-  private line(from: P, length: number, grade: number): P[] {
-    const n = Math.max(2, Math.ceil(length / STEP));
-    const out: P[] = [];
-    for (let i = 0; i <= n; i++) {
-      const d = (length * i) / n;
-      out.push({
-        x: from.x + cos(from.h) * d,
-        y: from.y + sin(from.h) * d,
-        z: from.z + grade * d,
-        h: from.h,
-        k: 0,
-      });
-    }
-    return out;
-  }
-
-  private arc(from: P, dir: number, r: number, angle: number, grade: number): P[] {
-    const n = Math.max(3, Math.ceil((r * angle) / STEP));
-    const cx = from.x - sin(from.h) * dir * r;
-    const cy = from.y + cos(from.h) * dir * r;
-    const out: P[] = [];
-    for (let i = 0; i <= n; i++) {
-      const a = (angle * i) / n;
-      const h = from.h + dir * a;
-      out.push({
-        x: cx + sin(h) * dir * r,
-        y: cy - cos(h) * dir * r,
-        z: from.z + grade * r * a,
-        h,
-        k: dir / r,
-      });
-    }
-    return out;
-  }
-
   private curve(state: State, dir: number, r: number, angle: number): Placed {
     return {
       kind: 'curve',
-      chunks: [this.arc(this.pose(state), dir, r, angle, this.rng.range(0.056, 0.074))],
+      chunks: [arc(this.pose(state), dir, r, angle, this.rng.range(0.056, 0.074))],
     };
   }
 
@@ -468,7 +436,7 @@ class Climb {
     let from = this.pose(state);
     for (let i = 0; i < bends; i++) {
       const angle = i === 0 || i === bends - 1 ? swing : swing * 2;
-      const part = this.arc(from, dir, r, angle, 0.066);
+      const part = arc(from, dir, r, angle, 0.066);
       from = part[part.length - 1];
       points.push(...(i === 0 ? part : part.slice(1)));
       dir = -dir;
@@ -482,7 +450,7 @@ class Climb {
     const dir = rng.chance(0.5) ? 1 : -1;
     const pitch = t.clear + rng.range(8, 13);
     const turns = rng.int(6, 11) / 4;
-    const points = this.arc(this.pose(state), dir, r, turns * TAU, pitch / (TAU * r));
+    const points = arc(this.pose(state), dir, r, turns * TAU, pitch / (TAU * r));
     return {
       kind: 'helix',
       chunks: [points],
@@ -505,7 +473,7 @@ class Climb {
     const chunks: P[][] = [];
     let from = this.pose(state);
     for (let i = 0; i < steps; i++) {
-      const tread = this.line(from, 24, 0.045);
+      const tread = line(from, 24, 0.045);
       chunks.push(tread);
       const end = tread[tread.length - 1];
       from = { ...end, z: end.z + (i < steps - 1 ? rise : 0) };
@@ -530,7 +498,7 @@ class Climb {
       h,
       k: 0,
     };
-    const points = this.line(entry, 6, 0.06);
+    const points = line(entry, 6, 0.06);
     return {
       kind: 'funnel',
       chunks: [points],
@@ -551,32 +519,17 @@ class Climb {
     const pieces: Piece[] = [];
     for (let i = this.placed.length - 1; i >= 0; i--) {
       const p = this.placed[i];
-      const chunks = p.chunks
-        .map((chunk) =>
-          chunk
-            .map(
-              (q): Sample => ({
-                x: q.x,
-                y: q.y,
-                z: q.z,
-                h: q.h + PI,
-                k: -q.k,
-                wl: 0,
-                wr: 0,
-                s: 0,
-              }),
-            )
-            .reverse(),
-        )
-        .reverse();
+      const chunks = p.chunks.map(downhill).reverse();
       const piece: Piece = { kind: p.kind, chunks };
       if (p.helix) piece.helix = p.helix;
       if (p.funnel) piece.funnel = p.funnel;
       if (p.sink) piece.sink = p.sink;
+      if (p.lane) piece.lane = downhill(p.lane);
+      if (p.fork) piece.fork = p.fork;
       pieces.push(piece);
     }
     const length = measure(pieces);
-    raiseWalls(pieces, this.t);
+    setWalls(pieces, this.t);
     return {
       seed: this.seed,
       size: this.size,
@@ -629,13 +582,32 @@ export function measure(pieces: Piece[]): number {
   return s;
 }
 
+/** Sets the wall heights of the track and of the second lanes. */
+export function setWalls(pieces: Piece[], t: TrackSpec): void {
+  raiseWalls(
+    pieces.flatMap((p) => p.chunks.flat()),
+    t,
+  );
+  pieces.forEach((piece, i) => {
+    const { lane } = piece;
+    if (!lane) return;
+    // Both lanes mirror each other, so their samples pair up from the end.
+    const main = piece.chunks.flat();
+    const fork = main.length - lane.length;
+    lane.forEach((p, j) => {
+      p.s = main[fork + j].s;
+    });
+    const before = pieces.slice(0, i).flatMap((p) => p.chunks.flat());
+    const after = pieces.slice(i + 1).flatMap((p) => p.chunks.flat());
+    raiseWalls([...before, ...main.slice(0, fork), ...lane, ...after], t);
+  });
+}
+
 /**
  * Sets the wall heights: low on straights so the marble stays visible, high enough in bends that the
  * opening is narrower than the marble. After a bend the walls stay up until its sway has died down.
  */
-function raiseWalls(pieces: Piece[], t: TrackSpec): void {
-  const all: Sample[] = [];
-  for (const piece of pieces) for (const chunk of piece.chunks) all.push(...chunk);
+function raiseWalls(all: Sample[], t: TrackSpec): void {
   const high = t.rc * Math.SQRT1_2 + 0.4;
   const low = 1.6;
   const leadIn = 14;
@@ -664,7 +636,7 @@ function raiseWalls(pieces: Piece[], t: TrackSpec): void {
       if (q.k > 0) right = Math.max(right, f);
       else left = Math.max(left, f);
     }
-    p.wl = low + (high - low) * clamp(left, 0, 1);
-    p.wr = low + (high - low) * clamp(right, 0, 1);
+    p.wl = Math.max(p.wl, low + (high - low) * clamp(left, 0, 1));
+    p.wr = Math.max(p.wr, low + (high - low) * clamp(right, 0, 1));
   }
 }
