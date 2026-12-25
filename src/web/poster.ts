@@ -11,6 +11,7 @@ export interface Fit {
 export class Poster {
   private readonly element: HTMLElement;
   private readonly probe: HTMLElement;
+  private readonly font: string;
   private word = '';
 
   constructor(element: HTMLElement) {
@@ -22,11 +23,17 @@ export class Poster {
     const { fontFamily, fontWeight } = getComputedStyle(element);
     this.probe.style.fontFamily = fontFamily;
     this.probe.style.fontWeight = fontWeight;
+    this.font = `${fontWeight} 100px ${fontFamily}`;
   }
 
   set(word: string): void {
     this.word = word;
     this.show();
+    // The event for loaded fonts once went missing in Safari, and the word stayed far too wide.
+    document.fonts.load(this.font, word).then(
+      () => word === this.word && this.show(),
+      () => {},
+    );
   }
 
   /** The largest size, the width of the letters and the line breaks that fill an area. */

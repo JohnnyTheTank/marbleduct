@@ -5,7 +5,7 @@ import type { SizeId } from '../core/params.ts';
 import { type Print, stripeHeights } from '../core/prints.ts';
 import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
-import { aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
+import { aboutHeads, aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
 import { type Look, PLAIN, readLook, spoolsOf, stockOf, writeLook } from './look.ts';
 import { mix, surprises } from './mix.ts';
 import { type Palette, pageFor, paletteFor } from './palettes.ts';
@@ -30,6 +30,8 @@ import { type Bench, partsOf, Workshop } from './workshop.ts';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = $<HTMLInputElement>('input');
 const status = $('status');
+/** The same on phones, where the status is further down on the page. */
+const progress = $('progress');
 const download = $<HTMLButtonElement>('download');
 const picture = $<HTMLButtonElement>('picture');
 const marble = $<HTMLSelectElement>('marble');
@@ -43,12 +45,14 @@ const FIRST_WORD = 'marbleduct';
 /** Marbles, and seconds between two of them: slow enough to follow each one with the eyes. */
 const RAIN = { count: 60, every: 0.6 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** Same as in the styles: the page scrolls, and the run has the first window to itself. */
+const phone = matchMedia('(max-width: 599px)');
 
 let stage: Stage;
 try {
   stage = new Stage($<HTMLCanvasElement>('stage'));
 } catch (error) {
-  status.textContent = t('noWebgl');
+  status.textContent = progress.textContent = t('noWebgl');
   throw error;
 }
 const poster = new Poster($('word'));
@@ -85,7 +89,7 @@ let state: () => string = () => '';
 
 const say = (next: () => string) => {
   state = next;
-  status.textContent = next();
+  status.textContent = progress.textContent = next();
 };
 
 /** A hint that stays until the next run, whatever the workers report in the meantime. */
@@ -230,6 +234,7 @@ function showViews(): void {
     view.kind !== 'whole' && possible().includes(view.kind),
   );
   viewBar.show(view, possible(), bodies.length > 0 ? steps() : []);
+  showFeatures();
   if ($('views').offsetHeight !== offsetHeight) layout();
 }
 
@@ -287,6 +292,8 @@ function setPlayable(on: boolean): void {
   playable = on;
   for (const b of playButtons) b.disabled = !on;
   picture.disabled = !on;
+  document.body.classList.toggle('waiting', !on);
+  showFeatures();
 }
 
 /** Takes all marbles off the run, those included that the physics already knows about. */
@@ -321,6 +328,9 @@ function play(count = 1, every = 0.12, along = false): void {
     stage.startRide();
     $('ride').setAttribute('aria-pressed', 'true');
     document.body.classList.add('riding');
+    // The ride takes the whole window.
+    if (phone.matches) scrollPage(0);
+    share();
   }
   tell({ type: 'drop', count, every });
 }
@@ -586,6 +596,7 @@ stage.onNear = (near) => document.body.classList.toggle('near', near);
 stage.onRideEnd = () => {
   $('ride').setAttribute('aria-pressed', 'false');
   document.body.classList.remove('riding');
+  share();
 };
 
 // The buttons stay enabled meanwhile: a disabled one would lose the focus of the keyboard.
@@ -671,6 +682,9 @@ workshop.onPoint = (slots) => stage.highlight(slots);
 workshop.onToggle = (open) => {
   $('workshop-open').setAttribute('aria-expanded', String(open));
   document.body.classList.toggle('working', open);
+  // The panel takes the room under the small run.
+  if (open && phone.matches) window.scrollTo({ top: Math.max(window.scrollY, page.way) });
+  share();
   layout();
   if (!open) $('workshop-open').focus({ preventScroll: true });
 };
@@ -690,12 +704,13 @@ input.addEventListener('input', () => {
   clearTimeout(typing);
   typing = window.setTimeout(() => grow(), 420);
 });
-$('new-run').addEventListener('click', () => {
+function newRun(): void {
   clearTimeout(typing);
   input.value = surprise(language(), input.value);
   poster.set(input.value);
   grow();
-});
+}
+$('new-run').addEventListener('click', newRun);
 $('form').addEventListener('submit', (event) => {
   event.preventDefault();
   clearTimeout(typing);
@@ -752,6 +767,50 @@ window.addEventListener('hashchange', () => {
   changeView(next);
 });
 
+/** What each part of the text about the page can show with the run above it. */
+const SHOWN: { text: Key; act: () => void; able?: () => boolean }[][] = [
+  [{ text: 'newRun', act: newRun }],
+  [],
+  [{ text: 'rain', act: () => play(RAIN.count, RAIN.every), able: () => playable }],
+  [
+    {
+      text: 'view_apart',
+      act: () => changeView({ ...view, kind: 'apart' }),
+      able: () => possible().includes('apart'),
+    },
+  ],
+  [{ text: 'drop', act: () => play(), able: () => playable }],
+  [
+    {
+      text: 'view_beds',
+      act: () => changeView({ ...view, kind: 'beds' }),
+      able: () => possible().includes('beds'),
+    },
+  ],
+];
+const features = SHOWN.map((shown) => {
+  const article = document.createElement('article');
+  const buttons = shown.map(({ text, act }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.t = text;
+    button.addEventListener('click', act);
+    return button;
+  });
+  article.append(document.createElement('h2'), document.createElement('p'), ...buttons);
+  return { article, buttons };
+});
+$('features').prepend(...features.map((f) => f.article));
+$('features-piece').addEventListener('click', testPiece);
+
+function showFeatures(): void {
+  features.forEach(({ buttons }, i) => {
+    buttons.forEach((button, j) => {
+      button.disabled = !(SHOWN[i][j].able?.() ?? true);
+    });
+  });
+}
+
 function translate(): void {
   document.documentElement.lang = language();
   for (const element of document.querySelectorAll<HTMLElement>('[data-t]'))
@@ -763,8 +822,12 @@ function translate(): void {
       return p;
     }),
   );
+  features.forEach(({ article }, i) => {
+    (article.querySelector('h2') as HTMLElement).textContent = aboutHeads()[i];
+    (article.querySelector('p') as HTMLElement).textContent = aboutText()[i];
+  });
   for (const name of ['aria-label', 'title']) $('mix').setAttribute(name, t('mix'));
-  status.textContent = state();
+  status.textContent = progress.textContent = state();
   refresh();
 }
 $('language').addEventListener('click', () => {
@@ -780,9 +843,95 @@ about.addEventListener('click', (event) => {
 /** Same as in the styles: the controls stand beside the run instead of below it. */
 const sideways = matchMedia('(max-height: 560px) and (min-width: 600px)');
 
+/** The run may turn a little beyond the sides of a phone: its width is all that keeps it small. */
+const BLEED = 1.2;
+/** The smallest window for the run on phones, as a share of the height and in pixels. */
+const MINI = { share: 0.36, least: 170, most: 310 };
+/** Around the small run, in pixels. */
+const EDGE = 10;
+/** The page on phones: heights of the canvas and of the first window, and the way to the small one. */
+const page = { tall: 0, hero: 0, way: 1, head: 0, foot: 0, free: 1 };
+
+const scrollPage = (top: number) =>
+  window.scrollTo({ top, behavior: calm.matches ? 'instant' : 'smooth' });
+$('down').addEventListener('click', () => scrollPage(page.way));
+// The keyboard of a phone takes the lower half of the window. Right below the small run there is
+// room for the word, so that the new run can be seen while it is typed.
+$('input').addEventListener('focus', () => {
+  if (!phone.matches) return;
+  const top = $('form').getBoundingClientRect().top - (page.hero - page.way) - EDGE;
+  window.scrollBy({ top, behavior: 'instant' });
+});
+
+/** What a finger on the run moves: the page, or the run where the page has to stay. */
+function share(): void {
+  stage.scrolls = phone.matches && !stage.isRiding && !workshop.isOpen;
+}
+
+/** How the run is framed after some scrolling, from the whole window to the small one. */
+function framing() {
+  const { tall, hero, way, head, foot } = page;
+  const k = Math.min(1, Math.max(0, window.scrollY / way));
+  const mix = (from: number, to: number) => from + (to - from) * k;
+  const seen = hero - way * k;
+  const [top, below] = [mix(head, EDGE), mix(foot, EDGE)];
+  const insets = { top, right: 0, bottom: tall - seen + below, left: 0 };
+  return { k, seen, free: seen - top - below, insets, bleed: mix(BLEED, 1) };
+}
+
+/** Everything that goes along with the page while it scrolls. */
+function follow(): void {
+  if (!phone.matches) return;
+  const { k, seen, free, insets, bleed } = framing();
+  stage.reframe(insets, bleed);
+  // With the keyboard open, Safari shows a lower part of the window without moving what is fixed.
+  // The run follows, but its window stays at the edge: that is where Safari looks for the colour
+  // behind its status bar.
+  const { offsetTop, scale } = window.visualViewport ?? { offsetTop: 0, scale: 1 };
+  const shift = scale < 1.01 ? Math.max(0, offsetTop) : 0;
+  const { style } = document.documentElement;
+  style.setProperty('--shift', `${shift}px`);
+  style.setProperty('--scene', `${seen + shift}px`);
+  const { classList } = document.body;
+  classList.toggle('scrolled', k > 0.04);
+  classList.toggle('small', k > 0.5);
+  classList.toggle('docked', k === 1);
+  // Measuring the word anew takes too long for every step.
+  const down = shift + insets.top + free / 2 - page.head - page.free / 2;
+  $('word').style.transform = `translateY(${down}px) scale(${free / page.free})`;
+}
+
+function layoutPhone(header: HTMLElement, main: HTMLElement): void {
+  const canvas = $('stage');
+  const drop = $('drop');
+  const hero = Number.parseFloat(getComputedStyle(main).minHeight);
+  const head = header.offsetHeight;
+  // On the ride the marble stands somewhere else.
+  const lift = Number.parseFloat(getComputedStyle(drop).bottom);
+  const bars = Number.parseFloat(getComputedStyle($('down')).marginBottom);
+  const mini = Math.min(MINI.most, Math.max(MINI.least, (hero - bars) * MINI.share));
+  const foot = lift ? bars + lift + drop.offsetHeight + EDGE : page.foot;
+  const free = hero - head - foot;
+  Object.assign(page, { tall: canvas.clientHeight, hero, way: hero - mini, head, foot, free });
+  const { insets, bleed } = framing();
+  stage.resize(canvas.clientWidth, canvas.clientHeight, insets, bleed);
+  const { style } = document.documentElement;
+  style.setProperty('--mini', `${mini}px`);
+  style.setProperty('--top', `${head}px`);
+  style.setProperty('--free', `${free}px`);
+  poster.show();
+  follow();
+}
+
 function layout(): void {
   const header = document.querySelector('header') as HTMLElement;
   const main = document.querySelector('main') as HTMLElement;
+  share();
+  if (phone.matches) {
+    layoutPhone(header, main);
+    return;
+  }
+  $('word').style.transform = '';
   const wide = window.innerWidth > 1080;
   const head = header.offsetHeight;
   const bar = $('views');
@@ -811,6 +960,9 @@ function layout(): void {
   poster.show();
 }
 window.addEventListener('resize', layout);
+window.addEventListener('scroll', follow, { passive: true });
+window.visualViewport?.addEventListener('scroll', follow);
+window.visualViewport?.addEventListener('resize', follow);
 // The text of the status can take more lines than there was room for.
 new ResizeObserver(layout).observe(document.querySelector('main') as HTMLElement);
 

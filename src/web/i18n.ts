@@ -127,7 +127,16 @@ const en = {
   broken: 'Something did not load. Check your connection and reload the page.',
   failed: 'No run found for this word. Try another one or a larger size.',
   noWebgl: 'This browser cannot draw the run: it needs WebGL 2.',
+  more: 'More below',
   aboutTitle: 'A word, a run, a print',
+  aboutHeads: [
+    'One word, one run',
+    'Built backwards',
+    'A switch that sets itself',
+    'One print for each colour',
+    'Nine marbles went first',
+    'Ready for your printer',
+  ],
   aboutText: [
     'Your word is the seed. It decides every curve, spiral, funnel and step, so the same word always grows the same run, on every computer. Only the colours are left to chance: the die mixes new ones, and a link keeps them.',
     'The planner starts at the finish and builds the track upwards, piece by piece. When it paints itself into a corner, it takes pieces back and tries again.',
@@ -264,7 +273,16 @@ const de: typeof en = {
   broken: 'Etwas wurde nicht geladen. Prüfe die Verbindung und lade die Seite neu.',
   failed: 'Für dieses Wort fand sich keine Bahn. Nimm ein anderes oder eine größere Größe.',
   noWebgl: 'Dieser Browser kann die Bahn nicht zeichnen: Er braucht WebGL 2.',
+  more: 'Mehr weiter unten',
   aboutTitle: 'Ein Wort, eine Bahn, ein Druck',
+  aboutHeads: [
+    'Ein Wort, eine Bahn',
+    'Rückwärts gebaut',
+    'Eine Weiche, die sich selbst stellt',
+    'Ein Druck für jede Farbe',
+    'Neun Murmeln waren schon da',
+    'Bereit für deinen Drucker',
+  ],
   aboutText: [
     'Dein Wort ist der Startwert. Es bestimmt jede Kurve, jede Spirale, jeden Trichter und jede Stufe. Dasselbe Wort ergibt deshalb immer dieselbe Bahn, auf jedem Rechner. Nur die Farben sind Zufall: Der Würfel mischt neue, und ein Link behält sie.',
     'Geplant wird vom Ziel aus nach oben, Stück für Stück. Steckt die Planung fest, nimmt sie Teile zurück und versucht es anders.',
@@ -276,7 +294,7 @@ const de: typeof en = {
 };
 
 export const STRINGS = { en, de };
-export type Key = Exclude<keyof typeof en, 'aboutText'>;
+export type Key = Exclude<keyof typeof en, 'aboutText' | 'aboutHeads'>;
 
 let current: Language = globalThis.navigator?.language?.toLowerCase().startsWith('de')
   ? 'de'
@@ -304,6 +322,8 @@ export function t(key: Key, values: Record<string, string | number> = {}): strin
 }
 
 export const aboutText = (): string[] => STRINGS[current].aboutText;
+/** A headline for each paragraph of the text. */
+export const aboutHeads = (): string[] => STRINGS[current].aboutHeads;
 
 export const decimal = (x: number, digits: number): string =>
   x.toLocaleString(current, { minimumFractionDigits: digits, maximumFractionDigits: digits });

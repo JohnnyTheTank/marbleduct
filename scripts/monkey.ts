@@ -46,6 +46,10 @@ async function monkey(touch: boolean): Promise<boolean> {
     '[data-key=zip]',
     '[data-key=file-0]',
     '[data-key=part-1-0]',
+    '#down',
+    '#features article:nth-child(4) button',
+    '#features article:nth-child(6) button',
+    '#features-piece',
   ];
   const press = (target: string) => page.click(target, { timeout: 400, noWaitAfter: true });
   const actions: [number, () => Promise<unknown>][] = [

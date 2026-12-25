@@ -64,6 +64,8 @@ const MAX_DOTS = 700;
 const BALL_CELL = 5;
 const GROW_SECONDS = 1.7;
 const ORBIT_FOV = 26;
+/** From almost above to just over the table, in radians from the top. */
+const TILT = { least: 0.08, most: Math.PI * 0.49 };
 /** On the ride; narrow windows get more, so that the marble does not slip out sideways. */
 const RIDE_FOV = 74;
 const RIDE_FOV_MAX = 96;
@@ -142,6 +144,7 @@ export class Stage {
       [120, 120],
     ],
     corners: null,
+    spare: 1,
   };
   private home: Scope = this.scope;
   /** How the pieces are arranged; null while the run is put together. */
@@ -213,6 +216,12 @@ export class Stage {
   private width = 1;
   private height = 1;
   private insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /**
+   * How wide the circle of the turning run may be at most, compared to the free width of the window.
+   * From the front the run itself always fits.
+   */
+  private bleed = 1;
+  private inPage = false;
   private timer: GpuTimer;
   private readonly pace = new Pace();
   private touched = 0;
@@ -307,12 +316,19 @@ export class Stage {
 
     this.camera.up.set(0, 0, 1);
     this.view.up.set(0, 0, 1);
+    // In a page that scrolls, the wheel belongs to the page. Two fingers on a trackpad still zoom.
+    const wheel = (event: WheelEvent) => {
+      if (this.inPage && !event.ctrlKey) event.stopImmediatePropagation();
+    };
+    canvas.addEventListener('wheel', wheel, { capture: true, passive: true });
+    const touch = ({ pointerType }: PointerEvent) =>
+      this.level(this.inPage && pointerType === 'touch');
+    canvas.addEventListener('pointerdown', touch, { capture: true });
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
     this.controls.enablePan = false;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
-    this.controls.minPolarAngle = 0.08;
+    this.level(false);
     this.controls.autoRotateSpeed = 0.9;
     this.controls.addEventListener('start', () => {
       this.homing = false;
@@ -393,10 +409,11 @@ export class Stage {
     });
   }
 
-  resize(width: number, height: number, insets = this.insets): void {
+  resize(width: number, height: number, insets = this.insets, bleed = 1): void {
     const sharpest = Math.min(window.devicePixelRatio || 1, 2);
     const old = this.insets;
     this.insets = insets;
+    this.bleed = bleed;
     // A new size clears the picture, so it is only set if it is new.
     if (width !== this.width || height !== this.height || sharpest !== this.maxPixelRatio) {
       this.width = width;
@@ -407,6 +424,37 @@ export class Stage {
     } else if (Object.keys(old).some((k) => old[k as Side] !== insets[k as Side])) {
       this.travel(this.shot ? this.shot.seconds - this.shot.passed : 0.5);
     }
+  }
+
+  /**
+   * Frames the run anew while the free part of the window changes under a scrolling hand: at once,
+   * but as close and from the side it is looked at. On its way somewhere, it only arrives elsewhere.
+   */
+  reframe(insets: typeof this.insets, bleed: number): void {
+    this.insets = insets;
+    this.bleed = bleed;
+    const { zoom } = this;
+    const direction = new Vector3().subVectors(this.camera.position, this.controls.target);
+    Object.assign(this.shot?.to ?? this, this.fit(this.homing ? this.goal : direction));
+    if (!this.shot) this.stand(direction.normalize(), zoom);
+  }
+
+  /** In a page that scrolls, a finger that moves up or down moves the page and not the run. */
+  set scrolls(on: boolean) {
+    this.inPage = on;
+    if (!on) this.level(false);
+    this.renderer.domElement.style.touchAction = on ? 'pan-y' : 'none';
+  }
+
+  /**
+   * Keeps the height from which the run is seen, or lets go of it. Safari goes on telling about a
+   * finger while it already scrolls the page, and the run would tilt along.
+   */
+  private level(on: boolean): void {
+    const { controls } = this;
+    const angle = controls.getPolarAngle();
+    controls.minPolarAngle = on ? angle : TILT.least;
+    controls.maxPolarAngle = on ? angle : TILT.most;
   }
 
   private applyPixelRatio(ratio: number): void {
@@ -475,15 +523,22 @@ export class Stage {
     const center = new Vector3((run.min[0] + run.max[0]) / 2, (run.min[1] + run.max[1]) / 2, h / 2);
     const slabs = Array.from({ length: 9 }, () => 0);
     const { positions } = pieces[0].mesh;
+    const [sx, sy] = new Vector2(FIRST_VIEW.y, -FIRST_VIEW.x).normalize().toArray();
+    let side = 0;
     for (let i = 0; i < positions.length; i += 3) {
       const slab = Math.max(0, Math.min(8, Math.round((positions[i + 2] / h) * 8)));
       const out = Math.hypot(positions[i] - center.x, positions[i + 1] - center.y);
       slabs[slab] = Math.max(slabs[slab], out);
+      side = Math.max(
+        side,
+        Math.abs((positions[i] - center.x) * sx + (positions[i + 1] - center.y) * sy),
+      );
     }
     this.home = {
       bounds: { center, radius: Math.hypot(w, d, h) / 2, height: h },
       hull: slabs.map((r, i) => [r, (h * i) / 8]),
       corners: null,
+      spare: Math.max(...slabs) / side,
     };
     this.scope = this.home;
     this.bounds = { ...this.home.bounds, center: center.clone() };
@@ -578,6 +633,7 @@ export class Stage {
       bounds: { center, radius: size.length() / 2, height: size.z },
       hull: points.map((p) => [Math.hypot(p.x - center.x, p.y - center.y), p.z]),
       corners: flat ? points : null,
+      spare: 1,
     };
   }
 
@@ -711,9 +767,11 @@ export class Stage {
   /** How to see the whole scope in the free part of the window. */
   private fit(from: Vector3): Pick<Shot, 'whole' | 'lift' | 'middleX' | 'middleY'> {
     const { top, right, bottom, left } = this.insets;
+    const { corners, spare } = this.scope;
     // Beds have corners, which look cut off when they touch the window.
-    const free = this.scope.corners ? 0.94 : 1;
-    const w = Math.max(80, this.width - left - right) * free;
+    const free = corners ? 0.94 : 1;
+    const bleed = Math.max(1, Math.min(this.bleed, spare * 0.92));
+    const w = Math.max(80, this.width - left - right) * free * bleed;
     const h = Math.max(80, this.height - top - bottom) * free;
     const direction = from.clone().normalize();
     const whole = this.distanceFor(direction, h / this.height, w / this.height);
@@ -1158,6 +1216,7 @@ export class Stage {
   }
 
   private goHome(): void {
+    this.level(false);
     this.goal = this.flat ? BED_VIEW : FIRST_VIEW;
     this.homing = this.summary !== null && this.touched !== Number.POSITIVE_INFINITY;
   }
@@ -1303,6 +1362,8 @@ interface Scope {
   bounds: Bounds;
   hull: [number, number][];
   corners: Vector3[] | null;
+  /** How much wider the circle of the turning run is than the run from the front. */
+  spare: number;
 }
 
 /** What the generator hands over to be shown. */

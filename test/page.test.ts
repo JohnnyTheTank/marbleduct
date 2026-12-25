@@ -27,5 +27,7 @@ describe('translations', () => {
     for (const key of Object.keys(STRINGS.en) as (keyof typeof STRINGS.en)[])
       expect(holes(STRINGS.de[key]), key).toEqual(holes(STRINGS.en[key]));
     expect(STRINGS.de.aboutText).toHaveLength(STRINGS.en.aboutText.length);
+    for (const { aboutHeads, aboutText } of Object.values(STRINGS))
+      expect(aboutHeads).toHaveLength(aboutText.length);
   });
 });

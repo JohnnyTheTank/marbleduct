@@ -11,9 +11,11 @@
     <meta name="theme-color" content="#2746d8" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   </head>
-  <body>
-    <p id="word" aria-hidden="true"></p>
-    <canvas id="stage" tabindex="-1" aria-hidden="true"></canvas>
+  <body class="waiting">
+    <div id="scene">
+      <p id="word" aria-hidden="true"></p>
+      <canvas id="stage" tabindex="-1" aria-hidden="true"></canvas>
+    </div>
 
     <header>
       <h1>Marbleduct</h1>
@@ -39,23 +41,23 @@
       </nav>
     </header>
 
-    <div id="views">
-      <fieldset>
-        <legend data-t="view">View</legend>
-      </fieldset>
-      <label class="far" hidden>
-        <span data-t="far">Distance between the parts</span>
-        <input type="range" min="0" max="100" />
-      </label>
-      <div class="walk" aria-live="polite" hidden>
-        <button type="button" class="before" data-t="before">Back</button>
-        <strong></strong>
-        <button type="button" class="after" data-t="after">Next</button>
-        <p></p>
-      </div>
-    </div>
-
     <main>
+      <div id="views">
+        <fieldset>
+          <legend data-t="view">View</legend>
+        </fieldset>
+        <label class="far" hidden>
+          <span data-t="far">Distance between the parts</span>
+          <input type="range" min="0" max="100" />
+        </label>
+        <div class="walk" aria-live="polite" hidden>
+          <button type="button" class="before" data-t="before">Back</button>
+          <strong></strong>
+          <button type="button" class="after" data-t="after">Next</button>
+          <p></p>
+        </div>
+      </div>
+
       <form id="form" autocomplete="off">
         <label for="input" data-t="word">Your word</label>
         <input id="input" maxlength="40" spellcheck="false" autocapitalize="off" enterkeyhint="go" />
@@ -111,6 +113,24 @@
         <button type="button" id="picture" disabled data-t="picture">Save picture</button>
         <button type="button" id="download" disabled data-t="download">Download 3MF</button>
       </div>
+
+      <!-- Only on phones, where the page scrolls. -->
+      <p id="progress" aria-hidden="true"></p>
+      <button type="button" id="down">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path d="m4 8.5 8 7.5 8-7.5" fill="none" stroke="currentColor" stroke-width="3" />
+        </svg>
+        <span class="unseen" data-t="more">More below</span>
+      </button>
+      <section id="features">
+        <article>
+          <p data-t="testPieceHint"></p>
+          <button type="button" id="features-piece" data-t="testPiece">Save the test piece</button>
+        </article>
+      </section>
+      <footer>
+        <a href="https://github.com/JohnnyTheTank/marbleduct" target="_blank" rel="noopener" data-t="github">Marbleduct on GitHub</a>
+      </footer>
     </main>
 
     <aside id="workshop" aria-labelledby="workshop-title" hidden>

@@ -563,19 +563,17 @@ async function rough() {
   const phone = await openPage({ hash: '#w=Emma&s=s', width: 390, height: 844, touch: true });
   await playable(phone.page);
   await phone.page.tap('#ride');
-  await phone.page.waitForTimeout(700);
-  const large = await phone.page.locator('label:has(input[value=l])').boundingBox();
-  const save = await phone.page.locator('#picture').boundingBox();
-  let files = 0;
-  phone.page.on('download', () => files++);
-  for (const box of [large, save])
-    if (box) await phone.page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  await phone.page.waitForTimeout(700);
-  const address = await phone.page.evaluate(() => location.hash);
-  check('a finger does not press what the ride hides', address === '#w=Emma&s=s' && files === 0, [
-    address,
-    files,
-  ]);
+  await phone.page.waitForTimeout(1200);
+  const sound = await phone.page.locator('#sound').boundingBox();
+  if (sound) await phone.page.touchscreen.tap(sound.x + 8, sound.y + 8);
+  await swipe(phone.page, 0, -300);
+  const ride = await phone.page.evaluate(() => ({
+    at: scrollY,
+    loud: document.getElementById('sound')?.getAttribute('aria-pressed'),
+    riding: (window as any).marbleduct.stage.isRiding,
+  }));
+  check('the ride starts at the top of the page', ride.at === 0 && ride.riding, ride);
+  check('a finger does not press what the ride hides', ride.loud === 'false', ride);
   await phone.page.tap('#ride');
   await phone.page.waitForTimeout(700);
   await phone.page.tap('label:has(input[value=m])');
@@ -585,8 +583,8 @@ async function rough() {
 
   const small = await openPage({
     hash: `#${new URLSearchParams({ w: 'I ♥ Kyōto 東', s: 'l' })}`,
-    width: 320,
-    height: 568,
+    width: 700,
+    height: 900,
     locale: 'de-DE',
   });
   await playable(small.page);
@@ -752,6 +750,132 @@ async function offline(what: string, file: RegExp, comesBack: boolean) {
   await close();
 }
 
+/** A finger that moves over the run, from the middle of its window. */
+async function swipe(page: Page, dx: number, dy: number) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.synthesizeScrollGesture', {
+    x: 190 - dx / 2,
+    y: dy ? 420 : 160,
+    xDistance: dx,
+    yDistance: dy,
+    speed: 1600,
+    preventFling: true,
+    gestureSourceType: 'touch',
+  });
+  await session.detach();
+  await page.waitForTimeout(500);
+}
+
+/** On phones the run has the first window to itself, and the page scrolls under it. */
+async function scrolling() {
+  const { page, problems, close } = await openPage({
+    hash: '#w=marbleduct&s=s',
+    width: 390,
+    height: 664,
+    touch: true,
+  });
+  await playable(page);
+  await page.waitForTimeout(600);
+  const look = () =>
+    page.evaluate(() => {
+      const { stage } = (window as any).marbleduct;
+      const { x, y, z } = stage.camera.position.clone().sub(stage.controls.target);
+      const { low, high } = stage.outline(stage.camera.position.clone().normalize(), stage.whole);
+      return {
+        at: Math.round(scrollY),
+        turn: Math.atan2(y, x),
+        tilt: Math.atan2(z, Math.hypot(x, y)),
+        zoom: Math.hypot(x, y, z) / stage.whole,
+        run: ((high - low) / 2) * stage.height,
+        scene: document.getElementById('scene')?.offsetHeight ?? 0,
+        drop: document.getElementById('drop')?.getBoundingClientRect().top ?? 0,
+      };
+    });
+  const start = await look();
+  check('the run fills most of the first window', start.run > 0.55 * 664, start);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  const tall = await look();
+  check('and of a tall one', tall.run > 0.45 * 844, tall);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.waitForTimeout(300);
+  await swipe(page, 0, -200);
+  const down = await look();
+  check('a finger that moves up scrolls the page', down.at > 120, down);
+  check('and does not tilt the run', Math.abs(down.tilt - start.tilt) < 0.02, [start, down]);
+  check('and the run gets smaller', down.run < start.run * 0.9, [start, down]);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  const before = await look();
+  await swipe(page, 160, 0);
+  const turned = await look();
+  const angle = Math.abs(
+    Math.atan2(Math.sin(turned.turn - before.turn), Math.cos(turned.turn - before.turn)),
+  );
+  check('one that moves sideways turns the run', turned.at === 0 && angle > 0.3, [before, turned]);
+  await page.tap('#down');
+  await page.waitForTimeout(1200);
+  const below = await look();
+  check('the arrow leads to the controls', below.scene < 300 && below.drop > below.scene, below);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(400);
+  const end = await look();
+  check('the small run stays at the top', end.scene === below.scene && end.run > 120, end);
+  check('and the page keeps the zoom', Math.abs(end.zoom - start.zoom) < 0.02, [start, end]);
+
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.locator('#input').focus();
+  await page.waitForTimeout(400);
+  const word = await page.evaluate(() => ({
+    scene: document.getElementById('scene')?.getBoundingClientRect().bottom ?? 0,
+    top: document.getElementById('form')?.getBoundingClientRect().top ?? 0,
+    end: document.getElementById('input')?.getBoundingClientRect().bottom ?? 0,
+  }));
+  check(
+    'the word stands right below the small run, above a keyboard',
+    word.top >= word.scene && word.end < word.scene + 90,
+    word,
+  );
+
+  // The marble rolls into its place between its neighbours and goes under the run with them.
+  await page.tap('#features article:nth-child(4) button');
+  await page.waitForTimeout(1500);
+  const apart = await page.evaluate(() => location.hash);
+  check('a part of the text shows itself on the run', /v=apart/.test(apart), apart);
+  await page.tap('#features article:nth-child(5) button');
+  const rolls = await page
+    .waitForFunction(() => (window as any).marbleduct.stage.stats.marbles > 0, null, {
+      timeout: 6000,
+    })
+    .then(() => true)
+    .catch(() => false);
+  check('and marbles roll there as well', rolls);
+  const piece = await objects(page, () => page.tap('#features-piece'));
+  check(
+    'saves the test piece from the page',
+    piece.name === 'marbleduct-test-piece-16mm.3mf',
+    piece,
+  );
+
+  await page.tap('#workshop-open');
+  await page.waitForTimeout(500);
+  const panel = await page.evaluate(() => ({
+    top: document.getElementById('workshop')?.getBoundingClientRect().top ?? 0,
+    scene: document.getElementById('scene')?.getBoundingClientRect().bottom ?? 0,
+  }));
+  check('the panel leaves the run free', panel.top >= panel.scene - 1, panel);
+  await page.tap('#workshop .shut');
+  await page.fill('#input', 'Pisa');
+  await page.waitForFunction(() => location.hash.includes('w=Pisa'));
+  const again = await playable(page).then(
+    () => true,
+    () => false,
+  );
+  check('a new word grows from down here', again, await status(page));
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
 async function phone(width: number, height: number, locale = 'en-US') {
   const { page, problems, close } = await openPage({
     hash: '#w=Pont+du+Gard&s=s',
@@ -762,33 +886,47 @@ async function phone(width: number, height: number, locale = 'en-US') {
     reducedMotion: true,
   });
   await playable(page);
+  const name = `${width}x${height}-${locale.slice(0, 2)}`;
+  const scrolls = width < 600;
+  if (scrolls) await firstWindow(page, name, width, height);
   // The longest of what the bar over the run can show.
   await page.click('label:has(input[value=build])');
   await page.waitForTimeout(1500);
-  const name = `${width}x${height}-${locale.slice(0, 2)}`;
   await page.screenshot({ path: `out/check-${name}.png` });
-  const layout = await page.evaluate(() => {
+  const layout = await page.evaluate((scrolls) => {
     const out: string[] = [];
     if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
-    const boxes = [
+    const small = document.getElementById('scene')?.offsetHeight ?? 0;
+    const buttons = [
       ...document.querySelectorAll<HTMLElement>(
-        'header button, header a, #views label, #views button, main button, input#input, main select',
+        'header button, header a, #views label, #views button, main button, main a, input#input, main select',
       ),
-    ]
-      .filter((e) => e.getClientRects().length > 0)
-      .map((e) => ({ id: e.id || (e.textContent ?? ''), r: e.getBoundingClientRect() }));
-    for (const { id, r } of boxes) {
-      if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
-        out.push(`${id} is cut off`);
-      const e = document.getElementById(id);
-      if (e?.matches('button:not(#drop)') && e.scrollWidth > e.clientWidth)
+    ].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible');
+    const boxes: { id: string; r: DOMRect }[] = [];
+    for (const e of buttons) {
+      const id = e.id || (e.textContent ?? '');
+      const below = scrolls && !e.closest('header');
+      if (below) {
+        // Where the page scrolls, everything is looked at in the middle of the room under the run.
+        const { top, height } = e.getBoundingClientRect();
+        scrollBy({ top: top + height / 2 - (small + innerHeight) / 2, behavior: 'instant' });
+      }
+      const r = e.getBoundingClientRect();
+      if (below) {
+        const seen = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!seen || !(e.contains(seen) || seen.contains(e))) out.push(`${id} is covered`);
+      }
+      if (r.left < 0 || r.right > innerWidth) out.push(`${id} is cut off`);
+      if (!scrolls && (r.top < 0 || r.bottom > innerHeight)) out.push(`${id} is cut off`);
+      if (e.matches('button:not(#drop)') && e.scrollWidth > e.clientWidth)
         out.push(`${id} is too narrow for its text`);
-      if (e?.matches('.throw button:not(#drop)')) {
+      if (e.matches('.throw button:not(#drop)')) {
         const text = document.createRange();
         text.selectNodeContents(e);
         if (r.width - text.getBoundingClientRect().width < 14) out.push(`${id} has no air`);
       }
       if (r.height < 24 || r.width < 24) out.push(`${id} is too small to hit`);
+      boxes.push({ id, r: new DOMRect(r.x, r.y + scrollY, r.width, r.height) });
     }
     for (const a of boxes)
       for (const b of boxes)
@@ -801,16 +939,54 @@ async function phone(width: number, height: number, locale = 'en-US') {
         )
           out.push(`${a.id} covers ${b.id}`);
     return out;
-  });
+  }, scrolls);
   check(`fits ${name}`, layout.length === 0, layout);
   check('no complaints in the console', problems.length === 0, problems);
   await close();
 }
 
+/** What a phone shows before anybody scrolls: the run, as large as it can be, and a marble. */
+async function firstWindow(page: Page, name: string, width: number, height: number) {
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `out/check-${name}-first.png` });
+  const first = await page.evaluate(() => {
+    const { stage } = (window as any).marbleduct;
+    const { low, high } = stage.outline(stage.camera.position.clone().normalize(), stage.whole);
+    stage.renderer.render(stage.scene, stage.view);
+    const shown = document.createElement('canvas');
+    const { width, height } = stage.renderer.domElement;
+    Object.assign(shown, { width, height });
+    const options = { willReadFrequently: true };
+    const context = shown.getContext('2d', options) as CanvasRenderingContext2D;
+    context.drawImage(stage.renderer.domElement, 0, 0);
+    // The run is all that nothing shines through.
+    let cut = 0;
+    for (const x of [0, width - 1]) {
+      const { data } = context.getImageData(x, 0, 1, height);
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 250) cut++;
+    }
+    const controls = document.querySelectorAll<HTMLElement>('main button, main input, main select');
+    const seen = [...controls].filter((e) => {
+      const { top, bottom, height } = e.getBoundingClientRect();
+      return height > 0 && top < innerHeight && bottom > 0 && getComputedStyle(e).opacity !== '0';
+    });
+    return {
+      run: ((high - low) / 2) * (stage.height / innerHeight),
+      cut,
+      seen: seen.map((e) => e.id).sort(),
+    };
+  });
+  // This run is wider and flatter than most.
+  const least = height > width * 2 ? 0.42 : 0.5;
+  check(`${name}: the run comes first`, first.run >= least, first);
+  check(`${name}: all of it can be seen`, first.cut === 0, first);
+  check(`${name}: only the marble is there`, first.seen.join() === 'down,drop', first.seen);
+}
+
 /** The visits, by what they look at. */
 const GROUPS: Record<string, (() => Promise<void>)[]> = {
   visit: [desktop, keyboard],
-  play: [hasty, rough, controls],
+  play: [hasty, rough, controls, scrolling],
   workshop: [views, patient, workshop, nimble],
   offline: [
     () => offline('the geometry kernel', /manifold.*\.wasm/, true),
