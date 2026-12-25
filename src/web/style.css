@@ -176,7 +176,7 @@ main::before {
   opacity: 0;
 }
 
-.riding .play > button {
+.riding .play > button:not(#drop, [aria-pressed="true"]) {
   background-color: var(--ground);
 }
 

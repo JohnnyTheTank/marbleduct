@@ -241,7 +241,7 @@ export class Stage {
     this.ground.renderOrder = 2;
 
     const glassMaterial = material(marbleVertex, marbleFragment);
-    this.marbles = new Instances(new SphereGeometry(1, 32, 20), glassMaterial, MAX_MARBLES);
+    this.marbles = new Instances(new SphereGeometry(1, 56, 36), glassMaterial, MAX_MARBLES);
     this.dots = new Instances(new SphereGeometry(1, 10, 6), glassMaterial, MAX_DOTS);
     this.scene.add(this.run, this.flipper, this.marbles.mesh, this.dots.mesh, this.ground);
 

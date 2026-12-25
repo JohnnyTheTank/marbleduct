@@ -45,6 +45,13 @@ async function desktop() {
   check('speaks German', (await page.locator('#rain').textContent()) === 'Murmelregen');
   await page.click('#language');
 
+  await page.click('#ride');
+  await page.mouse.move(5, 300);
+  await page.waitForTimeout(800);
+  const back = await page.locator('#rain').evaluate((e) => getComputedStyle(e).backgroundColor);
+  check('buttons stay readable during the ride', back.startsWith('rgb('), back);
+  await page.click('#ride');
+
   const before = await page.inputValue('#input');
   await page.click('#surprise');
   await playable(page);

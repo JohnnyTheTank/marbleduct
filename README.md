@@ -165,9 +165,9 @@ Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 17
 
 |                  | Frames per second | Slowest frame | CPU per frame | GPU per frame |
 | ---------------- | ----------------- | ------------- | ------------- | ------------- |
-| Three marbles    | 144               | 11.9 ms       | 0.2 ms        | 1.9 ms        |
-| Rain, 60 marbles | 144               | 8.8 ms        | 0.2 ms        | 2.2 ms        |
-| Ride along       | 144               | 8.8 ms        | 0.2 ms        | 2.2 ms        |
+| Three marbles    | 144               | 10.1 ms       | 0.2 ms        | 2.3 ms        |
+| Rain, 60 marbles | 144               | 8.8 ms        | 0.2 ms        | 3.0 ms        |
+| Ride along       | 144               | 8.5 ms        | 0.2 ms        | 3.2 ms        |
 
 If a GPU cannot keep up, the page lowers its resolution before it drops frames. The page also runs in Firefox and
 Safari; Safari holds pages to 60 frames per second unless you change that in its settings.
