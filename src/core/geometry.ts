@@ -369,6 +369,13 @@ function arcade(
 ): void {
   const half = t.curtain / 2;
   const holes: { from: number; to: number; hole: Manifold }[] = [];
+  const teeth = [...teethAt(run.first, 1, track, t), ...teethAt(run.last, -1, track, t)];
+  const bevels = teeth.filter((b) => b.room >= 0);
+  for (const b of bevels) {
+    const hole = arena.keep(bevelPrism(k, b, t));
+    holes.push({ from: b.end.s - 2 * t.rc, to: b.end.s + 2 * t.rc, hole });
+  }
+  for (const tooth of teeth) if (tooth.room < 0) buttress(k, add, tooth, t);
   if (windows) {
     const from = run.first.s;
     const length = run.last.s - from - 4;
@@ -378,6 +385,10 @@ function arcade(
       const s0 = from + 2 + i * pitch;
       const span = run.span(s0, s0 + pitch);
       const taken = run.occupied(track, s0, s0 + pitch, span.z, t);
+      for (const b of bevels) {
+        if (b.end.s < s0 - 2 * t.rc || b.end.s > s0 + pitch + 2 * t.rc) continue;
+        taken.push([b.over.z - t.keel - 1, b.over.z + t.apex + b.past + 3]);
+      }
       for (const [lo, hi] of storeys(span.z - t.keel - 1.4)) {
         for (const [a, b] of freeRanges(lo, hi, taken)) {
           const height = b - a;
@@ -422,6 +433,98 @@ function arcade(
     arena.keep(plain);
     add(plain.subtract(arena.keep(k.Manifold.union(mine))));
   }
+}
+
+interface Tooth {
+  /** The end of the wall. */
+  end: Sample;
+  /** The point of the lower track that it ends above. */
+  over: Sample;
+  /** How far beyond the middle of the lower track the wall ends, and on which side. */
+  past: number;
+  side: number;
+  /** Direction in which the wall would go on. */
+  out: number;
+  /** Distance in that direction until it is clear of the lower track's tunnel. */
+  reach: number;
+  /** Height left for a slope under the end of the wall. */
+  room: number;
+}
+
+/**
+ * A wall that ends just past the middle of a lower track would leave a tooth hanging from the roof
+ * of the tunnel, with nothing below it. `inward` is 1 at the start of a wall and -1 at its end.
+ */
+function teethAt(end: Sample, inward: 1 | -1, track: Sample[], t: TrackSpec): Tooth[] {
+  const found: Tooth[] = [];
+  const near = (q: Sample) => dist(end.x, end.y, q.x, q.y);
+  for (let i = 1; i < track.length - 1; i++) {
+    const over = track[i];
+    const d = near(over);
+    // Where one step ends and the next begins, two points share a place: both count.
+    if (d > t.rc + 1 || d > near(track[i - 1]) || d > near(track[i + 1])) continue;
+    if (end.z - over.z < t.clear * 0.7) continue;
+    const across = (end.y - over.y) * cos(over.h) - (end.x - over.x) * sin(over.h);
+    const past = Math.abs(across);
+    const side = across < 0 ? -1 : 1;
+    const leaving = -inward * side * sin(end.h - over.h);
+    if (leaving < 0.15 || past < 0.2) continue;
+    found.push({
+      end,
+      over,
+      past,
+      side,
+      out: inward > 0 ? end.h + PI : end.h,
+      reach: (t.rc + 1.6 - past) / leaving,
+      room: end.z - t.keel - (over.z + t.apex + past + 1),
+    });
+  }
+  return found;
+}
+
+/** Without room for a slope, the end of the wall gets a leg on the other side of the tunnel. */
+function buttress(
+  k: ManifoldToplevel,
+  add: (m: Manifold) => void,
+  { end, over, reach, out }: Tooth,
+  t: TrackSpec,
+): void {
+  const top = end.z - t.keel + 0.6;
+  const length = reach + 2.4;
+  // The slope of its top must still meet the roof of the tunnel from above.
+  if (reach > 14 || top - length < over.z + 2) return;
+  const half = t.curtain / 2;
+  const tx = cos(out);
+  const ty = sin(out);
+  const points: V3[] = [];
+  for (const u of [-half, half])
+    for (const [a, z] of [
+      [-1, 0],
+      [length, 0],
+      [length, top - length],
+      [0, top],
+      [-1, top],
+    ])
+      points.push([end.x + tx * a - ty * u, end.y + ty * a + tx * u, z]);
+  add(k.Manifold.hull(points));
+}
+
+/** Lets one half of the tunnel's roof climb on at 45 degrees beyond the ridge. */
+function bevelPrism(k: ManifoldToplevel, { over, side }: Tooth, t: TrackSpec): Manifold {
+  const wide = t.rc + 2;
+  const outline: V2[] = [
+    [0, 0],
+    [0, t.apex],
+    [wide, t.apex + wide],
+    [wide, 0],
+  ];
+  const tx = cos(over.h);
+  const ty = sin(over.h);
+  const points: V3[] = [];
+  for (const [u, z] of outline)
+    for (const a of [-wide, wide])
+      points.push([over.x + tx * a - ty * u * side, over.y + ty * a + tx * u * side, over.z + z]);
+  return k.Manifold.hull(points);
 }
 
 /** Storeys of an arcade below the given height; the top one takes up the remainder. */

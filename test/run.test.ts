@@ -43,6 +43,24 @@ describe('a finished run', () => {
   });
 });
 
+describe('a wall that ends above a lower track', () => {
+  // Without a slope or a leg under its end, a tooth hangs into the tunnel on each of these.
+  it.each(['seed 20176', 'seed 20205', 'seed 20312'])(
+    'does not start in mid-air: %s',
+    async (word) => {
+      const rejected: string[] = [];
+      await generate(word, {
+        size: 's',
+        onStage: (s) => {
+          if (s.id === 'rejected') rejected.push(s.reason);
+        },
+      });
+      expect(rejected).toEqual([]);
+    },
+    60_000,
+  );
+});
+
 describe('print check', () => {
   it('passes a plain box', () => {
     const { worstOverhang, floating } = checkPrint(box(0, 0, 0, 20, 20, 20));
