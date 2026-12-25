@@ -1,10 +1,12 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { alone, type Crew } from '../src/core/crew.ts';
 import { sharpLength } from '../src/core/edges.ts';
 import { countChanges } from '../src/core/estimate.ts';
 import { filament } from '../src/core/filaments.ts';
 import { bundle, type Order } from '../src/core/files.ts';
 import { generate, type MarbleRun } from '../src/core/generate.ts';
+import { fromMesh } from '../src/core/geometry.ts';
 import { layerAbove, titlesOf } from '../src/core/guide.ts';
 import { loadKernel, type ManifoldToplevel } from '../src/core/kernel.ts';
 import { MAKING, type Making } from '../src/core/make.ts';
@@ -83,6 +85,38 @@ describe('making something else of the same run', () => {
     const bodies = await run.maker.make(MAKING, paintAll(word)(run.zones));
     expect(bodies).toEqual(run.bodies);
   });
+
+  it('leaves no specks of a neighbour on any part', async () => {
+    const colours = paintAll(word)(run.zones);
+    const [whole] = await run.maker.make({ ...MAKING, mode: 'mixed' }, colours);
+    expect(whole.shares.length).toBeGreaterThan(2);
+    let sum = 0;
+    for (const { mesh } of whole.shares) {
+      const pieces = fromMesh(k, mesh).decompose();
+      for (const piece of pieces) expect(piece.volume()).toBeGreaterThan(1);
+      sum += pieces.reduce((v, piece) => v + piece.volume(), 0);
+    }
+    expect(sum / fromMesh(k, whole.mesh).volume()).toBeCloseTo(1, 4);
+  });
+
+  it('comes out the same when a crew does the work in any order', async () => {
+    const crew = alone(k);
+    let turn = 0;
+    const later = () => new Promise((resolve) => setTimeout(resolve, [30, 0, 15][turn++ % 3]));
+    const busy: Crew = {
+      soften: (...job) => later().then(() => crew.soften(...job)),
+      trial: (...job) => later().then(() => crew.trial(...job)),
+    };
+    const shared = await generate(word, {
+      size: 's',
+      colours: paintAll(word),
+      crew: busy,
+      hands: 3,
+    });
+    expect(shared.bodies).toEqual(run.bodies);
+    expect(shared.report).toEqual(run.report);
+    shared.maker.free();
+  }, 60_000);
 
   it('cuts what is too large for the bed, whatever its colour', async () => {
     const making = { ...MAKING, bed: 140 };

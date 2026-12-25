@@ -296,6 +296,11 @@ export function claim(
   return solids;
 }
 
+/** What is smaller than this, in mm³, is a chip and no part of its own. */
+const CHIP = 6;
+/** Soft edges stray this far from the shape that a zone claims. */
+const STRAY = 0.12;
+
 /** Shares a run out to its zones. Together, the meshes are the run again, without a gap. */
 export function shareOut(
   k: ManifoldToplevel,
@@ -311,9 +316,25 @@ export function shareOut(
       out.push(toMesh(rest));
       return;
     }
-    const [mine, others] = rest.split(arena.keep(k.Manifold.union(claim(k, arena, zone, plan, 0))));
-    out.push(toMesh(arena.keep(mine)));
-    rest = arena.keep(others);
+    const own = arena.keep(k.Manifold.union(claim(k, arena, zone, plan, 0)));
+    const [mine, others] = rest.split(own).map((m) => arena.keep(m));
+    const pieces = others.decompose().map((m) => arena.keep(m));
+    const chips = pieces.filter((m) => m.volume() < CHIP);
+    if (chips.length === 0) {
+      out.push(toMesh(mine));
+      rest = others;
+      return;
+    }
+    // Chips along the edges of a zone would be specks in the colour of another one.
+    const around = arena.keep(k.Manifold.union(claim(k, arena, zone, plan, STRAY)));
+    const strays = new Set(
+      chips.filter((chip) => {
+        const beyond = arena.keep(chip.subtract(around));
+        return beyond.volume() < chip.volume() * 0.1;
+      }),
+    );
+    out.push(toMesh(arena.keep(k.Manifold.union([mine, ...strays]))));
+    rest = arena.keep(k.Manifold.union(pieces.filter((m) => !strays.has(m))));
   });
   arena.free();
   return out;

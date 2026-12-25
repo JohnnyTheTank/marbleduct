@@ -96,6 +96,7 @@ async function monkey(touch: boolean): Promise<boolean> {
 
   await page.keyboard.press('Escape');
   await page.setViewportSize(size);
+  await page.click('#workshop .shut', { timeout: 500 }).catch(() => {});
   await page.evaluate(() => {
     location.hash = `#w=after&s=${location.hash.includes('s=s') ? 'm' : 's'}`;
   });

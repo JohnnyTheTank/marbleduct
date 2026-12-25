@@ -9,7 +9,10 @@ const STATE = 1 / 120;
 export const RIDE_SPEED = 0.5;
 /** In tight turns it gets even slower, so that the picture turns no faster than this, in rad/s. */
 const DIZZY = 5;
-const SLOWEST = 0.3;
+/** Slowest where a marble drops through a funnel and the camera has to turn around in one place. */
+const SLOWEST = 0.1;
+/** States around a moment whose turns decide about its speed. */
+const HURRY = 12;
 
 /** How far the camera follows behind the marble along its trail, in mm. */
 const BEHIND = 34;
@@ -110,8 +113,17 @@ export class Ride {
   speed(moment: number): number {
     const last = this.length - 1;
     const yaw = (i: number) => this.look.data[Math.max(0, Math.min(last, i)) * 2];
-    const i = Math.round(moment);
-    const turn = Math.abs(yaw(i + 14) - yaw(i - 6)) / (20 * STATE);
+    const i = Math.floor(moment);
+    const k = moment - i;
+    // Between the mean and the largest turn, so that it slows down early and never abruptly.
+    let sum = 0;
+    let total = 0;
+    for (let j = -HURRY; j <= HURRY + 1; j++) {
+      const w = Math.max(0, 1 - ((j - k) / (HURRY + 1)) ** 2);
+      sum += w * (Math.abs(yaw(i + j + 1) - yaw(i + j - 1)) / (2 * STATE)) ** 4;
+      total += w;
+    }
+    const turn = (sum / total) ** 0.25;
     return Math.max(SLOWEST, Math.min(RIDE_SPEED, DIZZY / turn));
   }
 
