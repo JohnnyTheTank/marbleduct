@@ -208,6 +208,8 @@ that is your finger.
 
 - **No run has been printed yet.** The slicer is happy, the simulation is happy, but friction, layer lines and
   stringing are guesses until somebody prints one. If you do, please open an issue, with a photo if you can.
+- **Only Bambu Studio has sliced them.** The 3MF is a standard one, and OpenSCAD reads the same solid from it, but
+  PrusaSlicer, OrcaSlicer and Cura are untested.
 - **The flipper is the most delicate part.** Its hole is 0.4 mm wider than the pin all around. If your printer
   runs tight, widen it with a drill bit. The [test piece](#print-it) tells you before a long night of printing.
 - **Marbles differ.** Measure yours. The runs tolerate 0.8 mm more or less in diameter.
