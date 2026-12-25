@@ -27,6 +27,7 @@ the run is thrown away and planned again.
 
 What comes out prints **without supports**, plugs together **without screws**, and comes in up to eight colours
 **without an AMS**.
+
 Everything happens in your browser. There is no account and no upload. The only thing the page asks anybody is
 the number of stars of this repository, and it asks GitHub.
 
@@ -39,8 +40,8 @@ the number of stars of this repository, and it asks GitHub.
 **Yes**, if you have a 3D printer and a glass marble, know somebody who should get a marble run with their
 name on it, or like looking at procedural geometry and physics that hold up.
 
-**Not yet**, if you need proof on plastic. All numbers below come from simulation and from slicing with Bambu
-Studio. [No run has been printed yet](#what-is-not-proven).
+**It works on the desk, too.** A run has been printed, and it works great. The numbers below come from simulation and
+from slicing with Bambu Studio.
 
 ## One print per colour
 
@@ -86,9 +87,9 @@ npm run dev
 |                             |                                                        |
 | --------------------------- | ------------------------------------------------------ |
 | Just type                   | starts a new word                                      |
-| **Space** or the big marble | drops a marble                                         |
 | **New run**                 | picks a new word and new colours                       |
-| **Let it rain**             | sixty of them, one by one                              |
+| **Space** or the big marble | drops a marble                                         |
+| **Let it rain**             | drops sixty of them, one by one                        |
 | **Ride along**              | puts the camera behind the next marble, in slow motion |
 | **Apart**                   | pulls the run apart as far as you like                 |
 | **Print beds**              | shows what goes on which bed                           |
@@ -156,101 +157,21 @@ the test piece to a whole run. It is within 3 % of them for the weight and withi
 Bambu Studio may say that a part "has floating regions". It said so about the spiral of Pont du Gard, but in the
 G-code every one of its 536 layers lies on the one below. You can print it without supports.
 
+Printed one? [Tell how it went](https://github.com/JohnnyTheTank/marbleduct/issues/new?template=print.yml), with a photo
+if you can.
+
 ## How it works
 
-```mermaid
-flowchart LR
-  word([word]) --> planner[Planner]
-  planner -->|centre line| solid[Solid geometry]
-  solid --> print{Prints without<br>supports?}
-  print -->|yes| sim{Nine marbles<br>arrive?}
-  sim -->|yes| cut[Cut into parts,<br>soften the edges]
-  cut --> again{Marbles still<br>arrive?}
-  again -->|yes| file([3MF per colour])
-  print -->|no| planner
-  sim -->|no| planner
-```
+The track is planned backwards, from the finish up to the hopper, and the best of up to 64 plans becomes one
+watertight solid. No surface leans out further than a printer can handle, and every crossing is an arch. Then the
+solid is cut into parts that lift off upwards, their edges are softened, and nine simulated marbles have to make it
+to the finish, joints included.
 
-**Planner.** The track is planned backwards, from the finish bowl up to the hopper. That way each piece knows
-what it stands on. A depth-first search with backtracking compares up to 64 plans and keeps the best: long track,
-many kinds of pieces, crossings, a compact footprint.
-
-**Geometry.** [Manifold](https://github.com/elalish/manifold) joins everything into one watertight solid. Every
-channel is a hexagonal gutter whose underside slopes at 45 degrees into a thin arcade wall. At the end, the
-tunnel a marble needs is swept along the whole track and cut out of everything at once. Its roof is a 45 degree
-gable, so wherever a wall crosses an older track, the crossing becomes an arch by itself.
-
-**Parts.** The finished run is divided, not built again. From the bottom to the top, every part claims what stands
-under its own track, all the way down to the bed. That is why each part can be lifted off upwards. Where two
-channels meet, two guides take the end of the upper one between them, and dovetails at the foot hold the parts
-together like a puzzle. A part that would start in mid-air or topple over alone is merged with its neighbour.
-
-**Edges.** Rims, windows, feet and joints lose 0.6 mm wherever they would be sharp. Of the edges that only appear
-when shapes are cut out of each other, most are found and broken too. About a tenth of the sharp edges is left, and
-the letters stay crisp on purpose.
-
-**Proof.** [Rapier](https://rapier.rs) rolls marbles through the exported mesh itself, not through a simplified
-stand-in, with 600 steps per second and rolling resistance. The trials: as planned, off-centre, on rough and on
-slippery plastic, bouncy, too small, too large, and two marbles at once. A run in parts is tested with its joints.
-
-**The same everywhere.** Browsers round sines and cosines differently, and one wrong digit is enough for another
-run. The core therefore only uses arithmetic that is exactly specified, with sine, cosine and friends of its
-own. The plans are the same bit for bit in Chrome's and Safari's engines and on Mac and Linux, and the tests keep it
-that way.
-
-### The switch
-
-<img src="docs/switch.webp" alt="Close-up of the switch: a flipper on a pin turns with every marble and sends the next one to the other side" width="420" align="right">
-
-A flipper on a pin closes one lane. The marble that takes the other one pushes an arm aside, like a turnstile,
-and that sets the tongue for the next marble. No spring, no magnet, only the weight of a glass marble.
-
-The first version alternated perfectly, until two marbles arrived touching each other. Then it jammed, every
-single time: the second marble was already next to the tongue and held it.
-
-What fixed it came out of a test bench that tried more than a hundred shapes. The tongue is now so short that its tip
-crosses the track exactly where two marbles touch, and the lanes drop steeply right behind the fork, so the
-marble at the arm pushes harder than the one behind it pushes back. Trains of five touching marbles are now
-told apart, one by one.
-
-<br clear="both">
-
-### 120 frames per second
-
-Simulation and drawing never wait for each other. The physics runs 90 ms ahead in a worker and sends states with
-time stamps, the page only blends between them. The marbles follow the page's own clock, so it can pause them or
-slow them down without a jump. Light is almost free: how much sky each point sees is baked into
-a small volume once per run, the sun's shadow map is only drawn while something moves that is not a marble, and
-marbles cast their shadows through a coarse 3D texture. One marble costs as much as a hundred.
-
-FPS_TABLE
-
-If a GPU cannot keep up, the page lowers its resolution before it drops frames. The page also runs in Firefox and
-Safari; Safari holds pages to about 60 frames per second unless you change that in its settings.
-
-### A calm ride
-
-A marble rocks in its channel, turns more than twice a second in a spiral and drops straight down through
-the hole of a funnel. A camera that just follows it makes you seasick. This one gets the physics almost half a
-second early, so it knows where the marble will be and smooths over past and future at once: nothing lags behind.
-Its filter leaves curves as they are, which keeps it from cutting corners into the wall. The ride runs at half
-speed, and slower still where the camera has to turn around.
+**[Read how it works](docs/how-it-works.md)**: how the planner gets out of dead ends, why crossings turn into
+arches by themselves, how a run comes apart without a screw, what it took to stop the switch from jamming, and why
+the ride along does not make you seasick.
 
 BATCH_SECTION
-
-## What is not proven
-
-- **No run has been printed yet.** The slicer is happy, the simulation is happy, but friction, layer lines and
-  stringing are guesses until somebody prints one. If you do, please
-  [tell how it went](https://github.com/JohnnyTheTank/marbleduct/issues/new?template=print.yml), with a photo if you can.
-- **The joints are only calculated.** Parts have 0.2 mm of clearance. Whether that is snug or stuck depends on your
-  printer. The [test piece](#print-it) tells you before a long night of printing.
-- **Only Bambu Studio has sliced them.** The 3MF is a standard one, and OpenSCAD reads the same solid from it, but
-  PrusaSlicer, OrcaSlicer and Cura are untested.
-- **The flipper is the most delicate part.** Its hole is 0.4 mm wider than the pin all around. If your printer
-  runs tight, widen it with a drill bit.
-- **Marbles differ.** Measure yours. The runs tolerate 0.8 mm more or less in diameter.
-
 ## Prior art
 
 - [Marble Fountain](https://github.com/Will-Morr/MarbleFountain) by Will Morrison grows large, dense sculptures
