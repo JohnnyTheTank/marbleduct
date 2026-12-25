@@ -77,6 +77,7 @@ Wrote    marbleduct-pont-du-gard-s.3mf
 | Drag, scroll or pinch       | turn the run and look closer           |
 | Just type                   | starts a new word                      |
 | **Surprise me**             | picks a word for you                   |
+| **Save picture**            | makes a poster of your run             |
 
 The page speaks English and German, works with keyboard and touch, and respects reduced motion.
 

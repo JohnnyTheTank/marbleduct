@@ -15,6 +15,8 @@ const en = {
   large: 'Large',
   marble: 'Marble',
   download: 'Download 3MF',
+  picture: 'Save picture',
+  noPicture: 'The picture could not be saved.',
   close: 'Close',
   planning: 'Planning the track',
   building: 'Building {length} m of track',
@@ -37,7 +39,7 @@ const en = {
   testPieceHint:
     'Not sure about your printer? Print the switch on its own first. It shows whether the flipper turns freely and whether your marbles fit.',
   ready:
-    '{length} m of track, {size} mm, about {grams} g and {hours} h to print. All {marbles} test marbles arrived, the first after {time} s.',
+    '{length}\u00a0m of track, {size}\u00a0mm, about {grams}\u00a0g and {hours}\u00a0h to print. All {marbles} test marbles arrived, the first after {time}\u00a0s.',
   missing: 'The font lacks {letters}, so the sign goes without.',
   broken: 'Something did not load. Check your connection and reload the page.',
   failed: 'No run found for this word. Try another one or a larger size.',
@@ -68,6 +70,8 @@ const de: typeof en = {
   large: 'Groß',
   marble: 'Murmel',
   download: '3MF laden',
+  picture: 'Bild speichern',
+  noPicture: 'Das Bild ließ sich nicht speichern.',
   close: 'Schließen',
   planning: 'Plane die Strecke',
   building: 'Baue {length} m Strecke',
@@ -90,7 +94,7 @@ const de: typeof en = {
   testPieceHint:
     'Unsicher, ob dein Drucker das schafft? Drucke zuerst nur die Weiche. Daran siehst du, ob der Hebel frei dreht und ob deine Murmeln passen.',
   ready:
-    '{length} m Strecke, {size} mm, rund {grams} g und {hours} h Druck. Alle {marbles} Testmurmeln kamen an, die erste nach {time} s.',
+    '{length}\u00a0m Strecke, {size}\u00a0mm, rund {grams}\u00a0g und {hours}\u00a0h Druck. Alle {marbles} Testmurmeln kamen an, die erste nach {time}\u00a0s.',
   missing: 'Diese Zeichen fehlen der Schrift und damit dem Schild: {letters}',
   broken: 'Etwas wurde nicht geladen. Prüfe die Verbindung und lade die Seite neu.',
   failed: 'Für dieses Wort fand sich keine Bahn. Nimm ein anderes oder eine größere Größe.',

@@ -17,6 +17,12 @@ for (const kind of ['error', 'warn']) {
   const original = console[kind];
   console[kind] = (...args) => { problems.push(kind + ': ' + args.join(' ')); original(...args); };
 }
+// The poster is kept instead of saved.
+let poster = null;
+const { createObjectURL } = URL;
+URL.createObjectURL = (blob) => { if (blob.type === 'image/png') poster = blob; return createObjectURL.call(URL, blob); };
+const { click } = HTMLAnchorElement.prototype;
+HTMLAnchorElement.prototype.click = function () { if (!this.download) click.call(this); };
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 (async () => {
   const t0 = performance.now();
@@ -35,8 +41,11 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const fps = frames / 3;
   const picture = stage ? await stage.snapshot() : new Uint8Array();
   const status = document.getElementById('status').textContent;
+  document.getElementById('picture').click();
+  for (let i = 0; i < 100 && !poster; i++) await wait(100);
+  if (poster) await fetch('/poster', { method: 'POST', body: poster });
   await fetch('/report', { method: 'POST', headers: { 'x-report': encodeURIComponent(JSON.stringify({
-    status, ready, fps, problems, agent: navigator.userAgent, visible: document.visibilityState })) }, body: picture });
+    status, ready, fps, problems, poster: poster?.size, agent: navigator.userAgent, visible: document.visibilityState })) }, body: picture });
 })();
 </script>`;
 
@@ -79,12 +88,13 @@ async function visit(
     report = done;
   });
   const server = createServer((request, response) => {
-    if (request.url === '/report') {
+    if (request.url === '/report' || request.url === '/poster') {
       const chunks: Buffer[] = [];
       request.on('data', (c) => chunks.push(c));
       request.on('end', () => {
-        writeFileSync(`out/engine-${name}.png`, Buffer.concat(chunks));
-        report(decodeURIComponent(String(request.headers['x-report'])));
+        const last = request.url === '/report';
+        writeFileSync(`out/engine-${name}${last ? '' : '-poster'}.png`, Buffer.concat(chunks));
+        if (last) report(decodeURIComponent(String(request.headers['x-report'])));
         response.end();
       });
       return;

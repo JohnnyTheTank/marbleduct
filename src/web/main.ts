@@ -20,6 +20,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const input = $<HTMLInputElement>('input');
 const status = $('status');
 const download = $<HTMLButtonElement>('download');
+const picture = $<HTMLButtonElement>('picture');
 const marble = $<HTMLSelectElement>('marble');
 const sizes = document.querySelectorAll<HTMLInputElement>('input[name=size]');
 const about = $<HTMLDialogElement>('about');
@@ -105,6 +106,7 @@ function setPlayable(on: boolean): void {
   playable = on;
   for (const b of playButtons) b.disabled = !on;
   download.disabled = !on;
+  picture.disabled = !on;
 }
 
 let lastKey = '';
@@ -149,10 +151,8 @@ function start(): void {
   tell({ type: 'drop', count: 3, every: 0.55 });
 }
 
-function save({ name, data }: { name: string; data: Uint8Array }): void {
-  const url = URL.createObjectURL(
-    new Blob([data as Uint8Array<ArrayBuffer>], { type: 'model/3mf' }),
-  );
+function save(name: string, data: Blob): void {
+  const url = URL.createObjectURL(data);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -173,7 +173,8 @@ for (const worker of [generator, physics])
 generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
   if (broken) return;
   // A file that was asked for is saved, even if the page has moved on to another run.
-  if (data.type === 'file') save(data);
+  if (data.type === 'file')
+    save(data.name, new Blob([data.data as Uint8Array<ArrayBuffer>], { type: 'model/3mf' }));
   if (data.type === 'file' && data.what === 'testpiece') {
     say(() => t('savedPiece'));
     hint = true;
@@ -268,6 +269,21 @@ download.addEventListener('click', async () => {
   const colors: [string, string] = [palette.run, palette.sign];
   const thumbnail = await stage.snapshot();
   ask({ type: 'export', id, colors, thumbnail }, [thumbnail.buffer as ArrayBuffer]);
+});
+
+picture.addEventListener('click', async () => {
+  picture.disabled = true;
+  try {
+    const { drawPicture } = await import('./picture.ts');
+    if (!current || !playable) return;
+    const { name, data } = await drawPicture(stage, poster, current, palette);
+    save(name, data);
+  } catch (error) {
+    console.error(error);
+    say(() => t('noPicture'));
+  } finally {
+    picture.disabled = !playable;
+  }
 });
 
 $('test-piece').addEventListener('click', () => {
@@ -380,7 +396,7 @@ function layout(): void {
   document.documentElement.style.setProperty('--top', `${top}px`);
   document.documentElement.style.setProperty('--bottom', `${bottom}px`);
   document.documentElement.style.setProperty('--right', `${right}px`);
-  poster.fit();
+  poster.show();
 }
 window.addEventListener('resize', layout);
 
@@ -401,7 +417,7 @@ setPlayable(false);
 paint(input.value);
 layout();
 poster.set(input.value.trim());
-document.fonts.ready.then(() => poster.fit());
+document.fonts.ready.then(() => poster.show());
 grow();
 
 // For measuring and filming, see scripts/.

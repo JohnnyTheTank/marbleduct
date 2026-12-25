@@ -2,6 +2,12 @@
 const MIN_STRETCH = 50;
 const MAX_STRETCH = 150;
 
+export interface Fit {
+  size: number;
+  stretch: number;
+  lines: string[];
+}
+
 export class Poster {
   private readonly element: HTMLElement;
   private readonly probe: HTMLElement;
@@ -20,14 +26,13 @@ export class Poster {
 
   set(word: string): void {
     this.word = word;
-    this.fit();
+    this.show();
   }
 
-  fit(): void {
-    const width = this.element.clientWidth * 0.965;
-    const height = this.element.clientHeight * 0.96;
-    let best = { size: 0, stretch: 100, lines: [this.word] };
-    for (const lines of splits(this.word)) {
+  /** The largest size, the width of the letters and the line breaks that fill an area. */
+  fit(word: string, width: number, height: number): Fit {
+    let best: Fit = { size: 0, stretch: 100, lines: [word] };
+    for (const lines of splits(word)) {
       const limit = height / (lines.length * 0.82);
       const measure = (stretch: number) => {
         this.probe.style.fontStretch = `${stretch}%`;
@@ -50,6 +55,12 @@ export class Poster {
       best = { size, stretch: lo, lines };
     }
     this.probe.textContent = '';
+    return best;
+  }
+
+  show(): void {
+    const { clientWidth, clientHeight } = this.element;
+    const best = this.fit(this.word, clientWidth * 0.965, clientHeight * 0.96);
     this.element.style.fontSize = `${best.size}px`;
     this.element.style.fontStretch = `${best.stretch}%`;
     this.element.replaceChildren(

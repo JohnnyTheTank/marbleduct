@@ -858,31 +858,41 @@ export class Stage {
     }
   }
 
-  /** A square picture of the whole run on the page colour, however the visitor has turned it. */
+  /** A small picture for the file. */
   async snapshot(size = 512): Promise<Uint8Array> {
-    const { domElement: source } = this.renderer;
-    const side = Math.min(source.width, source.height);
-    const share = (0.88 * side) / source.height;
-    const direction = FIRST_VIEW.clone().normalize();
-    const distance = this.distanceFor(direction, share, share);
-    const { low, high } = this.outline(direction, distance);
-    const camera = this.camera.clone();
-    camera.position.copy(this.bounds.center).addScaledVector(direction, distance);
-    camera.lookAt(this.bounds.center);
-    camera.updateMatrixWorld();
-    this.renderer.render(this.scene, camera);
-
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const context = canvas.getContext('2d') as CanvasRenderingContext2D;
     context.fillStyle = this.palette?.ground ?? '#ffffff';
     context.fillRect(0, 0, size, size);
-    const x = (source.width - side) / 2;
-    const y = (source.height * (1 - (low + high) / 2) - side) / 2;
-    context.drawImage(source, x, y, side, side, 0, 0, size, size);
+    context.drawImage(this.still(size * 2, size * 2, 0.88), 0, 0, size, size);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     return blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array();
+  }
+
+  /** The whole run from the front, without a background, filling a share of a picture. */
+  still(width: number, height: number, share: number): HTMLCanvasElement {
+    const direction = FIRST_VIEW.clone().normalize();
+    const distance = this.distanceFor(direction, share, (share * width) / height);
+    const { low, high } = this.outline(direction, distance);
+    const camera = this.camera.clone();
+    camera.position.copy(this.bounds.center).addScaledVector(direction, distance);
+    camera.lookAt(this.bounds.center);
+    camera.aspect = width / height;
+    camera.setViewOffset(width, height, 0, (-(low + high) / 4) * height, width, height);
+    camera.updateMatrixWorld();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.renderer.render(this.scene, camera);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d')?.drawImage(this.renderer.domElement, 0, 0);
+    // Back to the page before anybody sees it.
+    this.applyPixelRatio(this.stats.pixelRatio);
+    this.renderer.render(this.scene, this.view);
+    return canvas;
   }
 }
 

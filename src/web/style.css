@@ -190,12 +190,20 @@ main::before {
   top: -0.6rem;
   right: 0;
   padding: 0.55rem 0 0;
+}
+
+#surprise,
+#picture {
   border: 0;
   background: none;
   cursor: pointer;
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 0.3em;
+}
+
+#picture {
+  padding: 0.5rem 0;
 }
 
 #form label {
@@ -553,7 +561,12 @@ noscript {
   .take {
     order: 2;
     justify-content: center;
-    gap: 0.35rem 1.1rem;
+    gap: 0.35rem 1rem;
+    font-size: 0.9375rem;
+  }
+
+  fieldset {
+    gap: 0.8rem;
   }
 
   #drop {

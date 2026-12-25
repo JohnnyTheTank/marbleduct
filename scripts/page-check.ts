@@ -33,6 +33,24 @@ async function desktop() {
   check('with a loose flipper', run.items === 2, run);
   check('tells where the flipper goes', /flipper/.test((await status(page)) ?? ''));
 
+  const [poster] = await Promise.all([page.waitForEvent('download'), page.click('#picture')]);
+  await poster.saveAs('out/check-poster.png');
+  // PNG keeps width and height as big-endian numbers right after its first chunk's name.
+  const png = readFileSync('out/check-poster.png');
+  check(
+    'saves a poster',
+    poster.suggestedFilename() === 'marbleduct-marbleduct-l.png' &&
+      png.readUInt32BE(16) === 1600 &&
+      png.readUInt32BE(20) === 2000,
+    poster.suggestedFilename(),
+  );
+  await page.waitForTimeout(300);
+  const canvas = await page.evaluate(() => {
+    const { width, height, clientWidth, clientHeight } = document.querySelector('canvas') as any;
+    return width / height / (clientWidth / clientHeight);
+  });
+  check('the page is itself again after the poster', Math.abs(canvas - 1) < 0.01, canvas);
+
   await page.click('#about-open');
   await page.screenshot({ path: 'out/check-about.png' });
   await page.locator('#test-piece').scrollIntoViewIfNeeded();
@@ -85,7 +103,17 @@ async function keyboard() {
     seen.push(at.id);
     if (at.id !== 'BODY') check(`focus is visible on ${at.id}`, at.visible);
   }
-  for (const id of ['about-open', 'sound', 'language', 'input', 'rain', 'drop', 'ride', 'download'])
+  for (const id of [
+    'about-open',
+    'sound',
+    'language',
+    'input',
+    'rain',
+    'drop',
+    'ride',
+    'picture',
+    'download',
+  ])
     check(`${id} is reachable with Tab`, seen.includes(id), seen);
   await page.focus('#about-open');
   await page.keyboard.press('Enter');
