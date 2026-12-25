@@ -39,8 +39,10 @@ await Promise.all(
     for (let i = queue.shift(); i !== undefined; i = queue.shift()) await picture(i);
   }),
 );
+const rows = Array.from({ length: Math.ceil(files.length / Number(columns)) }, (_, r) =>
+  files.slice(r * Number(columns), (r + 1) * Number(columns)),
+);
 execFileSync('magick', [
-  'montage',
-  ...files,
-  ...['-tile', `${columns}x`, '-geometry', `${width}x${height}+0+0`, '-quality', '86', out],
+  ...rows.flatMap((row) => ['(', ...row, '+append', ')']),
+  ...['-append', '-resize', '1920x', '-quality', '86', out],
 ]);

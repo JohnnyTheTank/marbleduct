@@ -121,11 +121,14 @@ interface State {
 
 const DEG = PI / 180;
 
+/** Length of track per height that a run should have at least. */
+const WORTHWHILE = 3.3;
+
 export function planRun(seed: string, size: SizeSpec, track: TrackSpec, attempt = 0): Plan | null {
   const rng = createRng(`${seed}|${size.id}|${track.ball}|${attempt}`);
   let best: Plan | null = null;
   let complete = 0;
-  for (let i = 0; i < 90 && complete < 16; i++) {
+  for (let i = 0; i < 300 && complete < 64; i++) {
     const plan = new Climb(seed, size, track, rng).run();
     if (!plan) continue;
     complete++;
@@ -589,8 +592,15 @@ class Climb {
       (kinds.has('funnel') ? 1.2 : 0) +
       (kinds.has('switch') ? 1.4 : 0) +
       (kinds.has('stairs') ? 0.6 : 0);
+    // Attractions are no use when the marble is home before you have looked: a track that is short
+    // for its height only wins when there is nothing better.
+    const short = Math.max(0, 1 - length / (this.size.height * WORTHWHILE));
     return (
-      length / (this.size.height * 10) + special + (kinds.has('wave') ? 0.4 : 0) + spread * 1.5
+      length / (this.size.height * 10) +
+      special +
+      (kinds.has('wave') ? 0.4 : 0) +
+      spread * 1.5 -
+      short * 5
     );
   }
 }

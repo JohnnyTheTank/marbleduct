@@ -105,6 +105,7 @@ nav {
 }
 
 nav button {
+  min-width: 1.6rem;
   padding: 0.5rem 0;
   white-space: nowrap;
   border: 0;
@@ -490,7 +491,8 @@ noscript {
   }
 
   .play > button:not(#drop) {
-    width: 6em;
+    width: 6.9em;
+    font-size: 0.875rem;
   }
 
   fieldset {

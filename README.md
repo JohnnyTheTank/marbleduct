@@ -117,7 +117,7 @@ flowchart LR
 ```
 
 **Planner.** The track is planned backwards, from the finish bowl up to the hopper. That way each piece knows
-what it stands on. A depth-first search with backtracking tries up to 16 plans and keeps the best: long track,
+what it stands on. A depth-first search with backtracking compares up to 64 plans and keeps the best: long track,
 many kinds of pieces, crossings, a compact footprint.
 
 **Geometry.** [Manifold](https://github.com/elalish/manifold) joins everything into one watertight solid. Every
@@ -171,11 +171,15 @@ If a GPU cannot keep up, the page lowers its resolution before it drops frames.
 
 @@MASS@@
 
-Several marbles at once, on @@CROWDRUNS@@ runs of all sizes:
+Several marbles at once, on 90 runs of all sizes:
 
-@@CROWD@@
+| | Runs without a jam | Marbles that arrived |
+| --- | --- | --- |
+| Two at once | 87 of 90 | 174 of 180 |
+| Two dozen, one after the other | 84 of 90 | 2068 of 2160 |
+| Five poured in at once | 50 of 90 | 308 of 450 |
 
-A handful poured in at once wedges in the hopper about every second time. The outlet is only 1.3 marbles wide,
+A handful poured in at once wedges in the hopper almost every second time. The outlet is only 1.3 marbles wide,
 and none of the hopper shapes on the test bench got rid of it. On the page a small tap frees them. On your desk
 that is your finger.
 

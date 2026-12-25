@@ -14,6 +14,7 @@ import {
   type IUniform,
   LessEqualCompare,
   LinearFilter,
+  MathUtils,
   Matrix4,
   Mesh,
   NearestFilter,
@@ -52,6 +53,12 @@ const BALL_CELL = 5;
 const GROW_SECONDS = 1.7;
 const ORBIT_FOV = 26;
 const RIDE_FOV = 74;
+/** How far the camera follows behind the marble, and the stretch of its trail that is averaged, in mm. */
+const RIDE_BEHIND = 31;
+const RIDE_BLUR = 10;
+/** Height of the camera above the marble's trail: under arches and in the open. */
+const RIDE_LOW = 8.5;
+const RIDE_HIGH = 20;
 
 export interface FrameStats {
   /** Refresh interval of the display in ms, as far as it can be told. */
@@ -141,6 +148,7 @@ export class Stage {
   private readonly ridePosition = new Vector3();
   private readonly rideTarget = new Vector3();
   private rideFresh = true;
+  private rideLift = RIDE_LOW;
 
   private lastTime = 0;
   private maxPixelRatio = 2;
@@ -399,28 +407,31 @@ export class Stage {
     this.sunDirty = true;
   }
 
+  /** The nearest camera that keeps the turning run inside; the closer, the larger the picture. */
+  private distanceFor(direction: Vector3, height: number, width: number): number {
+    let lo = 50;
+    let hi = 4000;
+    for (let i = 0; i < 30; i++) {
+      const d = (lo + hi) / 2;
+      const { low, high, side } = this.outline(direction, d);
+      if (high - low < 2 * height && side < width) hi = d;
+      else lo = d;
+    }
+    return hi;
+  }
+
   /** Puts the whole run into the free part of the window. */
   private frame(first: boolean): void {
     const { top, right, bottom, left } = this.insets;
     const w = Math.max(80, this.width - left - right);
     const h = Math.max(80, this.height - top - bottom);
     const direction = new Vector3().subVectors(this.camera.position, this.controls.target);
-    if (first || direction.lengthSq() < 1) direction.set(-0.42, -1, 0.66);
+    if (first || direction.lengthSq() < 1) direction.copy(FIRST_VIEW);
     direction.normalize();
-    // The nearest camera that keeps the turning run inside; the closer, the larger the picture.
-    let lo = 50;
-    let hi = 4000;
-    for (let i = 0; i < 30; i++) {
-      const d = (lo + hi) / 2;
-      const { low, high, side } = this.outline(direction, d);
-      const fits = high - low < (2 * h) / this.height && side < w / this.height;
-      if (fits) hi = d;
-      else lo = d;
-    }
-    const { low, high } = this.outline(direction, hi);
+    this.whole = this.distanceFor(direction, h / this.height, w / this.height);
+    const { low, high } = this.outline(direction, this.whole);
     this.lift = (low + high) / 2;
-    this.whole = hi;
-    direction.setLength(hi);
+    direction.setLength(this.whole);
     this.controls.target.copy(this.bounds.center);
     this.camera.position.copy(this.bounds.center).add(direction);
     this.controls.minDistance = this.bounds.radius * 0.5;
@@ -733,26 +744,7 @@ export class Stage {
     const goal = tracking ? 1 : 0;
     const speed = this.calm ? 100 : 1.6;
     this.rideBlend += Math.max(-dt * speed, Math.min(dt * speed, goal - this.rideBlend));
-    if (tracking) {
-      const t = this.trail;
-      const n = t.length;
-      const [x, y, z] = [t[n - 3], t[n - 2], t[n - 1]];
-      let i = n - 3;
-      let gone = 0;
-      while (i >= 3 && gone < 46) {
-        gone += Math.hypot(t[i] - t[i - 3], t[i + 1] - t[i - 2], t[i + 2] - t[i - 1]);
-        i -= 3;
-      }
-      const ease = this.rideFresh ? 1 : 1 - Math.exp(-dt * 9);
-      const lift = 9;
-      this.ridePosition.x += (t[i] - this.ridePosition.x) * ease;
-      this.ridePosition.y += (t[i + 1] - this.ridePosition.y) * ease;
-      this.ridePosition.z += (t[i + 2] + lift - this.ridePosition.z) * ease;
-      this.rideTarget.x += (x - this.rideTarget.x) * ease;
-      this.rideTarget.y += (y - this.rideTarget.y) * ease;
-      this.rideTarget.z += (z - this.rideTarget.z) * ease;
-      this.rideFresh = false;
-    }
+    if (tracking) this.rideAlong(dt);
     const k = this.rideBlend * this.rideBlend * (3 - 2 * this.rideBlend);
     this.view.position.copy(this.camera.position).lerp(this.ridePosition, k);
     const look = LOOK.copy(this.controls.target).lerp(this.rideTarget, k);
@@ -760,6 +752,59 @@ export class Stage {
     this.view.near = k > 0.5 ? 1.5 : 10;
     this.view.lookAt(look);
     this.offsetView(k);
+  }
+
+  /**
+   * Sits a little behind the marble, exactly where it has been. In the open the camera rises to look
+   * over the walls, and it comes down in time before the track dives under an arch.
+   */
+  private rideAlong(dt: number): void {
+    const t = this.trail;
+    const n = t.length;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    let weight = 0;
+    let gone = 0;
+    let roof = 1;
+    for (let i = n - 3; i >= 0 && gone < RIDE_BEHIND + RIDE_BLUR; i -= 3) {
+      if (i < n - 3) gone += Math.hypot(t[i] - t[i + 3], t[i + 1] - t[i + 4], t[i + 2] - t[i + 5]);
+      roof = Math.min(roof, this.skyAt(t[i], t[i + 1], t[i + 2] + 15));
+      const w = Math.max(1e-6, 1 - Math.abs(gone - RIDE_BEHIND) / RIDE_BLUR);
+      x += t[i] * w;
+      y += t[i + 1] * w;
+      z += t[i + 2] * w;
+      weight += w;
+    }
+    const lift = RIDE_LOW + (RIDE_HIGH - RIDE_LOW) * MathUtils.smoothstep(roof, 0.3, 0.6);
+    // Ducking has to be quicker than getting up again.
+    const rate = lift < this.rideLift ? 14 : 3;
+    this.rideLift = this.rideFresh
+      ? lift
+      : this.rideLift + (lift - this.rideLift) * (1 - Math.exp(-dt * rate));
+    this.ridePosition.set(x / weight, y / weight, z / weight + this.rideLift);
+    const ease = this.rideFresh ? 1 : 1 - Math.exp(-dt * 24);
+    LOOK.set(t[n - 3], t[n - 2], t[n - 1]);
+    this.rideTarget.lerp(LOOK, ease);
+    this.rideFresh = false;
+  }
+
+  /** Share of the sky that can be seen from a point, 0 to 1. */
+  private skyAt(x: number, y: number, z: number): number {
+    const { image } = this.shared.sky.value as Data3DTexture;
+    const { data, width, height, depth } = image as {
+      data: Uint8Array;
+      width: number;
+      height: number;
+      depth: number;
+    };
+    const min = this.shared.skyMin.value as Vector3;
+    const size = this.shared.skySize.value as Vector3;
+    const i = Math.floor(((x - min.x) / size.x) * width);
+    const j = Math.floor(((y - min.y) / size.y) * height);
+    const k = Math.floor(((z - min.z) / size.z) * depth);
+    if (i < 0 || j < 0 || k < 0 || i >= width || j >= height || k >= depth) return 1;
+    return data[(k * height + j) * width + i] / 255;
   }
 
   /** Keeps the frame rate: fewer pixels as soon as the GPU or the display cannot keep up. */
@@ -787,19 +832,28 @@ export class Stage {
     }
   }
 
-  /** The current picture as a PNG on the page colour. */
+  /** A square picture of the whole run on the page colour, however the visitor has turned it. */
   async snapshot(size = 512): Promise<Uint8Array> {
-    this.renderer.render(this.scene, this.view);
-    const source = this.renderer.domElement;
+    const { domElement: source } = this.renderer;
+    const side = Math.min(source.width, source.height);
+    const share = (0.88 * side) / source.height;
+    const direction = FIRST_VIEW.clone().normalize();
+    const distance = this.distanceFor(direction, share, share);
+    const { low, high } = this.outline(direction, distance);
+    const camera = this.camera.clone();
+    camera.position.copy(this.bounds.center).addScaledVector(direction, distance);
+    camera.lookAt(this.bounds.center);
+    camera.updateMatrixWorld();
+    this.renderer.render(this.scene, camera);
+
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const context = canvas.getContext('2d') as CanvasRenderingContext2D;
     context.fillStyle = this.palette?.ground ?? '#ffffff';
     context.fillRect(0, 0, size, size);
-    const side = Math.min(source.width, source.height);
     const x = (source.width - side) / 2;
-    const y = (source.height - side) / 2;
+    const y = (source.height * (1 - (low + high) / 2) - side) / 2;
     context.drawImage(source, x, y, side, side, 0, 0, size, size);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     return blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array();
@@ -822,6 +876,8 @@ function geometryOf(mesh: RenderMesh): BufferGeometry {
 }
 
 const LOOK = new Vector3();
+/** Where the camera stands when a new run appears, seen from its middle. */
+const FIRST_VIEW = new Vector3(-0.42, -1, 0.66);
 
 class Instances {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;

@@ -109,6 +109,9 @@ async function phone(width: number, height: number, locale = 'en-US') {
     for (const { id, r } of boxes) {
       if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
         out.push(`${id} is cut off`);
+      const e = document.getElementById(id);
+      if (e?.matches('button:not(#drop)') && e.scrollWidth > e.clientWidth)
+        out.push(`${id} is too narrow for its text`);
       if (r.height < 24 || r.width < 24) out.push(`${id} is too small to hit`);
     }
     for (const a of boxes)

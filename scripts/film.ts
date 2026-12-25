@@ -34,6 +34,9 @@ cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
 });
 const record = () => cdp.send('Page.startScreencast', { format: 'jpeg', quality: 96 });
 
+/** Seconds to leave out at the end. */
+let trim = 0;
+
 const scenes: Record<string, (page: Page) => Promise<void>> = {
   async hero(page) {
     await page.waitForTimeout(1500);
@@ -65,27 +68,32 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForFunction(() => !(window as any).marbleduct.stage.isRiding, null, {
       timeout: 15_000,
     });
+    // The marble rests in the bowl for a while before it goes.
+    trim = 1.5;
   },
   async switch(page) {
     await page.addStyleTag({
       content: 'header, main { display: none } body.near::after { display: none }',
     });
-    await page.evaluate(() => {
-      const { stage } = (window as any).marbleduct;
-      const [fork] = stage.summary.forks;
-      stage.controls.minDistance = 10;
-      stage.controls.target.set(fork.x, fork.y, fork.z);
-      stage.lift = 0;
-      stage.insets = { top: 0, right: 0, bottom: 0, left: 0 };
-      stage.setView(fork.h + Number(new URLSearchParams(location.search).get('a') ?? 2.5), 0.95);
-      const { camera, controls } = stage;
-      camera.position.sub(controls.target).setLength(230).add(controls.target);
-    });
+    await page.evaluate(
+      (angle) => {
+        const { stage } = (window as any).marbleduct;
+        const [fork] = stage.summary.forks;
+        stage.controls.minDistance = 10;
+        stage.controls.target.set(fork.x, fork.y, fork.z);
+        stage.lift = 0;
+        stage.insets = { top: 0, right: 0, bottom: 0, left: 0 };
+        stage.setView(fork.h + angle, 0.95);
+        const { camera, controls } = stage;
+        camera.position.sub(controls.target).setLength(230).add(controls.target);
+      },
+      Number(process.env.ANGLE ?? 0.6),
+    );
     await page.waitForTimeout(300);
-    await page.evaluate(() => (window as any).marbleduct.drop(24, 0.12));
-    await page.waitForTimeout(3200);
+    await page.evaluate(() => (window as any).marbleduct.drop(14, 0.42));
+    await page.waitForTimeout(Number(process.env.WAIT ?? 4200));
     await record();
-    await page.waitForTimeout(5000);
+    await page.waitForTimeout(8000);
   },
 };
 await scenes[scene](page);
@@ -94,7 +102,7 @@ await close();
 
 // Pictures come as fast as the browser draws them; the film needs an even beat.
 const start = shots[0].at;
-const length = shots[shots.length - 1].at - start;
+const length = shots[shots.length - 1].at - start - trim;
 const beats: string[] = [];
 let shot = 0;
 for (let i = 0; i < length * FPS; i++) {
