@@ -160,6 +160,8 @@ export class Stage {
   private calmFrames = 0;
   private readonly recent: number[] = [];
   private touched = 0;
+  /** On the way back to the front, where the word on the desk can be read. */
+  private homing = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({
@@ -253,6 +255,7 @@ export class Stage {
     this.controls.minPolarAngle = 0.08;
     this.controls.autoRotateSpeed = 0.9;
     this.controls.addEventListener('start', () => {
+      this.homing = false;
       this.touched = performance.now();
       this.controls.autoRotate = false;
     });
@@ -308,6 +311,7 @@ export class Stage {
     this.pathFade = 1;
     this.endRide();
     this.clearMarbles();
+    this.homing = this.summary !== null && this.touched !== Number.POSITIVE_INFINITY;
     if (this.run.visible) {
       this.growing = 'down';
       this.useGrowing(true);
@@ -740,6 +744,7 @@ export class Stage {
     else if (!this.controls.autoRotate && performance.now() - this.touched > 6000)
       this.controls.autoRotate = this.touched !== Number.POSITIVE_INFINITY;
     this.controls.enabled = !this.riding;
+    if (this.homing) this.turnHome(dt);
     this.controls.update(dt);
 
     const tracking = this.riding && this.trail.length >= 6;
@@ -754,6 +759,25 @@ export class Stage {
     this.view.near = k > 0.5 ? 1.5 : 10;
     this.view.lookAt(look);
     this.offsetView(k);
+  }
+
+  /** A new run is seen from the front, wherever the camera was before. */
+  private turnHome(dt: number): void {
+    const view = LOOK.subVectors(this.camera.position, this.controls.target);
+    const d = view.length();
+    const low = Math.asin(view.z / d);
+    const turn = Math.atan2(view.y, view.x);
+    const home = Math.atan2(FIRST_VIEW.y, FIRST_VIEW.x);
+    const around = Math.atan2(Math.sin(home - turn), Math.cos(home - turn));
+    const up = Math.asin(FIRST_VIEW.z / FIRST_VIEW.length()) - low;
+    const k = this.calm ? 1 : 1 - Math.exp(-dt * 3.4);
+    const [a, e] = [turn + around * k, low + up * k];
+    view.set(Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), Math.sin(e)).multiplyScalar(d);
+    this.camera.position.copy(this.controls.target).add(view);
+    // Let people read the word before the run begins to turn again.
+    this.controls.autoRotate = false;
+    this.touched = performance.now();
+    if (Math.abs(around) + Math.abs(up) < 0.01) this.homing = false;
   }
 
   /**
