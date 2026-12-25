@@ -2,6 +2,9 @@
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 
+/** What GitHub is said to have counted. */
+export const STARS = 128;
+
 export interface OpenOptions {
   hash?: string;
   width?: number;
@@ -41,6 +44,10 @@ export async function openPage(options: OpenOptions = {}) {
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`);
   });
   page.on('pageerror', (e) => problems.push(`exception: ${e.message}`));
+  // Checks ask nobody outside, and the number of stars is always the same.
+  await context.route('https://api.github.com/**', (route) =>
+    route.fulfill({ json: { stargazers_count: STARS } }),
+  );
   await options.prepare?.(page);
   await page.goto(`http://127.0.0.1:${port}/${hash}`);
   return {
@@ -54,4 +61,4 @@ export async function openPage(options: OpenOptions = {}) {
 }
 
 export const playable = (page: Page) =>
-  page.waitForFunction(() => (window as any).marbleduct?.isPlayable(), null, { timeout: 20_000 });
+  page.waitForFunction(() => (window as any).marbleduct?.isPlayable(), null, { timeout: 60_000 });

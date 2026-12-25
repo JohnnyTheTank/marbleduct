@@ -1,11 +1,11 @@
 /**
- * Uses the built page like a visitor would: npx tsx scripts/page-check.ts
+ * Uses the built page like a visitor would: npx tsx scripts/page-check.ts [group ...]
  * Types, plays, downloads, changes language and size, and does it all with the keyboard.
  */
 import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
 import type { Page } from 'playwright-core';
-import { openPage, playable } from './browser.ts';
+import { openPage, playable, STARS } from './browser.ts';
 
 let failed = 0;
 const check = (what: string, ok: boolean, more: unknown = '') => {
@@ -13,25 +13,47 @@ const check = (what: string, ok: boolean, more: unknown = '') => {
   console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : more);
 };
 const status = (page: Page) => page.locator('#status').textContent();
-const objects = async (page: Page, press: () => Promise<void>) => {
-  const [download] = await Promise.all([page.waitForEvent('download'), press()]);
-  const files = unzipSync(readFileSync(await download.path()));
+const unpack = (name: string, data: Uint8Array) => {
+  const files = unzipSync(data);
   const model = strFromU8(files['3D/3dmodel.model']);
   return {
-    name: download.suggestedFilename(),
+    name,
     items: model.match(/<item /g)?.length ?? 0,
     thumbnail: Object.keys(files).some((f) => f.endsWith('.png')),
   };
+};
+const download = async (page: Page, press: () => Promise<void>) => {
+  const [file] = await Promise.all([page.waitForEvent('download'), press()]);
+  return { name: file.suggestedFilename(), data: new Uint8Array(readFileSync(await file.path())) };
+};
+/** Presses something that saves one 3MF. */
+const objects = async (page: Page, press: () => Promise<void>) => {
+  const { name, data } = await download(page, press);
+  return unpack(name, data);
+};
+/** Presses something that saves an archive with one 3MF per print and a guide. */
+const archive = async (page: Page, press: () => Promise<void>) => {
+  const { name, data } = await download(page, press);
+  const files = Object.entries(unzipSync(data));
+  const prints = files.filter(([n]) => n.endsWith('.3mf')).map(([n, d]) => unpack(n, d));
+  const guide = files.find(([n]) => n.endsWith('.html'));
+  return { name, prints, guide: guide ? strFromU8(guide[1]) : '', files: files.map(([n]) => n) };
 };
 
 async function desktop() {
   const { page, problems, close } = await openPage({ hash: '#w=marbleduct&s=l' });
   await playable(page);
   check('says what it built', /All 9 test marbles arrived/.test((await status(page)) ?? ''));
-  const run = await objects(page, () => page.click('#download'));
-  check('saves the run', run.name === 'marbleduct-marbleduct-l.3mf' && run.thumbnail, run);
-  check('with a loose flipper', run.items === 2, run);
-  check('tells where the flipper goes', /flipper/.test((await status(page)) ?? ''));
+  const run = await archive(page, () => page.click('#download'));
+  check('saves all prints', run.name === 'marbleduct-marbleduct-l.zip', run.name);
+  check(
+    'one print per colour, each with a picture',
+    run.prints.length === 3 && run.prints.every((p) => p.items > 0 && p.thumbnail),
+    run.files,
+  );
+  check('with a guide to put them together', /<img/.test(run.guide) && /flipper/.test(run.guide));
+  const counted = (await page.locator('#github .stars').textContent()) ?? '';
+  check('shows the stars', counted.includes(String(STARS)), counted);
 
   const [poster] = await Promise.all([page.waitForEvent('download'), page.click('#picture')]);
   await poster.saveAs('out/check-poster.png');
@@ -87,7 +109,7 @@ async function keyboard() {
   const { page, problems, close } = await openPage({ hash: '#w=keys&s=s' });
   await playable(page);
   const seen: string[] = [];
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 24; i++) {
     await page.keyboard.press('Tab');
     const at = await page.evaluate(() => {
       const e = document.activeElement as HTMLElement;
@@ -107,6 +129,8 @@ async function keyboard() {
     'about-open',
     'sound',
     'language',
+    'github',
+    'view',
     'input',
     'rain',
     'drop',
@@ -115,6 +139,7 @@ async function keyboard() {
     'stop',
     'restart',
     'new-run',
+    'workshop-open',
     'picture',
     'download',
   ])
@@ -219,6 +244,118 @@ async function controls() {
   await page.click('#drop');
   await page.waitForTimeout(400);
   check('a new marble ends the pause', (await look()).count === 1 && (await label()) === 'Pause');
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
+/** The run whole, taken apart, on its beds, and step by step. */
+async function views() {
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  await playable(page);
+  const look = () =>
+    page.evaluate(() => {
+      const { stage } = (window as any).marbleduct;
+      const { poses = [], shown = [], beds = [] } = stage.arrangement ?? {};
+      return {
+        whole: stage.arrangement === null,
+        moved: poses.filter((p: any) => p.shift.some((x: number) => Math.abs(x) > 1)).length,
+        shown: shown.filter(Boolean).length,
+        beds: beds.length,
+        marbles: stage.stats.marbles as number,
+        hash: location.hash,
+      };
+    });
+  const go = async (view: string) => {
+    await page.click(`label:has(input[value=${view}])`);
+    await page.waitForTimeout(1500);
+    return look();
+  };
+  check('starts with the whole run', (await look()).whole);
+  const apart = await go('apart');
+  check('takes the run apart', apart.moved > 2 && apart.marbles === 0, apart);
+  await page.locator('.far input').fill('0');
+  await page.waitForTimeout(600);
+  const near = await look();
+  check('the slider puts it together', near.moved === 0 && !near.whole, near);
+  const beds = await go('beds');
+  check('lays the parts on one bed per colour', beds.beds === 3, beds);
+  await page.screenshot({ path: 'out/check-beds.png' });
+
+  const first = await go('build');
+  const next = page.locator('.walk .after');
+  let steps = 1;
+  for (; steps < 20 && (await next.getAttribute('aria-disabled')) !== 'true'; steps++)
+    await next.click();
+  await page.waitForTimeout(1000);
+  const last = await look();
+  check('builds it step by step', first.shown < last.shown && steps > 3, [steps, first, last]);
+  check('and all parts are there in the end', last.moved === 0, last);
+  await page.reload();
+  await playable(page);
+  await page.waitForTimeout(1500);
+  check('a link shows the same view', !(await look()).whole, await look());
+  await page.click('#drop');
+  await page.waitForFunction(() => (window as any).marbleduct.stage.stats.marbles > 0);
+  check('a marble finds the run in one piece', (await look()).whole, await look());
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
+/** All settings for colours and prints. */
+async function workshop() {
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  await playable(page);
+  const ready = () =>
+    page.waitForFunction(() => !(document.getElementById('download') as any).disabled, null, {
+      timeout: 60_000,
+    });
+  const at = (key: string) => page.locator(`[data-key="${key}"]`);
+  const costs = () => page.locator('.modes .cost').allTextContents();
+  /** Changes something and waits until it is made. */
+  const change = async (what: () => Promise<unknown>) => {
+    await what();
+    await ready();
+  };
+  await page.click('#workshop-open');
+  await change(() => at('count-5').click());
+  await at('tab-print').click();
+  check('five colours make five prints', /^5 prints/.test((await costs())[0]), await costs());
+  const file = async (key: string) => {
+    await at('tab-files').click();
+    const saved = await download(page, () => at(key).click());
+    await at('tab-print').click();
+    return saved;
+  };
+
+  await change(() => at('mode-stripes').click());
+  check('stripes come off the bed in one piece', /1 print\b/.test((await status(page)) ?? ''));
+  const striped = await file('file-0');
+  check('and in one file', striped.name === 'marbleduct-emma-s.3mf', striped.name);
+  await change(() => at('mode-mixed').click());
+  const mixed = await file('file-0');
+  check('a run for an AMS is one file, too', mixed.name.endsWith('.3mf'), mixed.name);
+
+  await change(() => at('mode-parts').click());
+  await change(() => at('base').click());
+  await change(() => page.selectOption('[data-key="bed"]', '180'));
+  await at('tab-files').click();
+  const listed = await page.locator('.prints li').count();
+  const all = await archive(page, () => at('zip').click());
+  check('lists every print', listed === all.prints.length && listed >= 5, [listed, all.files]);
+  const one = await objects(page, () => at('file-1').click());
+  check('saves a single print', all.files.includes(one.name), [one.name, all.files]);
+
+  const address = await page.evaluate(() => location.hash);
+  await page.reload();
+  await playable(page);
+  await ready();
+  const again = await page.evaluate(() => location.hash);
+  check('a link keeps all settings', again === address && /g=1/.test(again), [address, again]);
+  await page.click('#workshop-open');
+  await at('tab-files').click();
+  check('and leads to the same prints', (await page.locator('.prints li').count()) === listed);
+  await page.keyboard.press('Escape');
+  check('Escape closes the panel', !(await page.locator('#workshop').isVisible()));
   check('no complaints in the console', problems.length === 0, problems);
   await close();
 }
@@ -355,18 +492,19 @@ async function hasty() {
   check('typing works after a size was chosen', true);
   await playable(page);
 
-  const run = await objects(page, async () => {
+  const run = await archive(page, async () => {
     await page.click('#download');
     await page.click('label:has(input[value=l])');
   });
-  check('a download survives a change of size', run.name === 'marbleduct-olga-s.3mf', run);
+  check('a download survives a change of size', run.name === 'marbleduct-olga-s.zip', run.name);
   const piece = await objects(page, async () => {
     await page.evaluate(() => document.getElementById('test-piece')?.click());
     await page.click('label:has(input[value=m])');
   });
   check('so does the test piece', piece.name === 'marbleduct-test-piece-16mm.3mf', piece);
   await playable(page);
-  check('the hint for the test piece stays', /tilt the piece/.test((await status(page)) ?? ''));
+  const tip = (await status(page)) ?? '';
+  check('the hint for the test piece stays', /slide together by hand/.test(tip), tip);
 
   await page.fill('#input', '');
   await page.click('label:has(input[value=s])');
@@ -401,7 +539,7 @@ async function offline(what: string, file: RegExp, comesBack: boolean) {
     .waitForFunction(
       () => document.getElementById('status')?.textContent?.startsWith('Something did not load'),
       null,
-      { timeout: 15_000 },
+      { timeout: 40_000 },
     )
     .catch(() => null);
   check(`says so when ${what} does not load`, !!told && blocked > 0, [blocked, await status(page)]);
@@ -426,6 +564,8 @@ async function phone(width: number, height: number, locale = 'en-US') {
     reducedMotion: true,
   });
   await playable(page);
+  // The longest of what the bar over the run can show.
+  await page.click('label:has(input[value=build])');
   await page.waitForTimeout(1500);
   const name = `${width}x${height}-${locale.slice(0, 2)}`;
   await page.screenshot({ path: `out/check-${name}.png` });
@@ -433,10 +573,12 @@ async function phone(width: number, height: number, locale = 'en-US') {
     const out: string[] = [];
     if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
     const boxes = [
-      ...document.querySelectorAll<HTMLElement>('header button, main button, input#input, select'),
+      ...document.querySelectorAll<HTMLElement>(
+        'header button, header a, #views label, #views button, main button, input#input, main select',
+      ),
     ]
-      .filter((e) => e.offsetParent)
-      .map((e) => ({ id: e.id, r: e.getBoundingClientRect() }));
+      .filter((e) => e.getClientRects().length > 0)
+      .map((e) => ({ id: e.id || (e.textContent ?? ''), r: e.getBoundingClientRect() }));
     for (const { id, r } of boxes) {
       if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
         out.push(`${id} is cut off`);
@@ -467,26 +609,40 @@ async function phone(width: number, height: number, locale = 'en-US') {
   await close();
 }
 
-await Promise.all([desktop(), keyboard()]);
-await Promise.all([hasty(), rough(), controls()]);
-await Promise.all([
-  offline('the geometry kernel', /manifold.*\.wasm/, true),
-  offline('the generator', /generator\.worker/, false),
-  offline('the physics engine', /physics\.worker/, false),
-]);
-await Promise.all([
-  phone(390, 844),
-  phone(844, 390),
-  phone(320, 568),
-  phone(375, 667),
-  phone(1024, 768),
-]);
-await Promise.all([
-  phone(390, 844, 'de-DE'),
-  phone(844, 390, 'de-DE'),
-  phone(320, 568, 'de-DE'),
-  phone(375, 667, 'de-DE'),
-  phone(1200, 800, 'de-DE'),
-]);
+/** The visits, by what they look at. */
+const GROUPS: Record<string, (() => Promise<void>)[]> = {
+  visit: [desktop, keyboard],
+  play: [hasty, rough, controls],
+  workshop: [views, workshop],
+  offline: [
+    () => offline('the geometry kernel', /manifold.*\.wasm/, true),
+    () => offline('the generator', /generator\.worker/, false),
+    () => offline('the physics engine', /physics\.worker/, false),
+  ],
+  english: [
+    () => phone(390, 844),
+    () => phone(844, 390),
+    () => phone(320, 568),
+    () => phone(375, 667),
+    () => phone(1024, 768),
+  ],
+  german: [
+    () => phone(390, 844, 'de-DE'),
+    () => phone(844, 390, 'de-DE'),
+    () => phone(320, 568, 'de-DE'),
+    () => phone(375, 667, 'de-DE'),
+    () => phone(1200, 800, 'de-DE'),
+  ],
+};
+const wanted = process.argv.slice(2);
+for (const [name, group] of Object.entries(GROUPS))
+  if (wanted.length === 0 || wanted.includes(name)) {
+    // Each page keeps several cores busy, so no more than two are open.
+    const rest = [...group];
+    const lane = async () => {
+      for (let next = rest.shift(); next; next = rest.shift()) await next();
+    };
+    await Promise.all([lane(), lane()]);
+  }
 console.log(failed ? `${failed} failed` : 'All fine');
 process.exit(failed ? 1 : 0);

@@ -212,6 +212,10 @@ function possible(): ViewKind[] {
 
 function showViews(): void {
   const { offsetHeight } = $('views');
+  document.body.classList.toggle(
+    'viewing',
+    view.kind !== 'whole' && possible().includes(view.kind),
+  );
   viewBar.show(view, possible(), bodies.length > 0 ? steps() : []);
   if ($('views').offsetHeight !== offsetHeight) layout();
 }
@@ -229,7 +233,7 @@ function present(how: { seconds?: number; soft?: boolean } = {}): void {
   }
   // The beds of the last wish stay until the new ones are known.
   if (view.kind === 'beds' && !prints) return;
-  const next = arrange(view, bodies, prints ?? [], look.making.bed, steps());
+  const next = arrange(view, bodies, prints ?? [], look.making.bed, steps(), stage.wide);
   const seconds = view.kind === 'build' ? 0.8 : 1.2;
   stage.arrange(next, { seconds, ...how, flat: view.kind === 'beds' });
 }
@@ -391,8 +395,10 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
   if (broken) return;
   if (data.type === 'file' && data.what !== 'testpiece') exporting = false;
   // A file that was asked for is saved, even if the page has moved on to another run.
-  if (data.type === 'file')
-    save(data.name, new Blob([data.data as Uint8Array<ArrayBuffer>], { type: 'model/3mf' }));
+  if (data.type === 'file') {
+    const type = data.name.endsWith('.zip') ? 'application/zip' : 'model/3mf';
+    save(data.name, new Blob([data.data as Uint8Array<ArrayBuffer>], { type }));
+  }
   if (data.type === 'file' && data.what === 'testpiece') {
     say(() => t('savedPiece'));
     hint = true;
@@ -424,7 +430,8 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       break;
     }
     case 'trial':
-      if (trials === 0) firstTime = data.trial.time;
+      // Several trials are under way at once and end in any order.
+      if (data.trial.id === 'standard') firstTime = data.trial.time;
       trials++;
       if (trials < TRIALS.length) {
         const { id } = TRIALS[trials];
@@ -703,7 +710,10 @@ function layout(): void {
   const covered = below ? panel.offsetHeight : 0;
   document.documentElement.style.setProperty('--panel', `${below ? 0 : panel.offsetWidth}px`);
   const bottom = beside ? 0 : Math.max(covered, main.offsetHeight * (wide ? 0.86 : 1.02));
+  const { wide: before } = stage;
   stage.resize(window.innerWidth, window.innerHeight, { top, bottom, left: 0, right });
+  // Other rows of beds may use the room better.
+  if (view.kind === 'beds' && Math.abs(stage.wide / before - 1) > 0.1) present({ seconds: 0.5 });
   document.documentElement.style.setProperty('--top', `${top}px`);
   document.documentElement.style.setProperty('--bottom', `${bottom}px`);
   document.documentElement.style.setProperty('--right', `${right}px`);

@@ -32,10 +32,26 @@ async function monkey(touch: boolean): Promise<boolean> {
     '#download',
     '#language',
   ];
+  const settings = [
+    ...['whole', 'apart', 'beds', 'build'].map((v) => `label:has(input[value=${v}])`),
+    ...['colours', 'print', 'files'].map((tab) => `[data-key=tab-${tab}]`),
+    ...['parts', 'stripes', 'mixed'].map((mode) => `[data-key=mode-${mode}]`),
+    ...[1, 3, 8].map((n) => `[data-key=count-${n}]`),
+    '.walk .before',
+    '.walk .after',
+    '[data-key=base]',
+    '[data-key=small]',
+    '[data-key=zip]',
+    '[data-key=file-0]',
+    '[data-key=part-1-0]',
+  ];
   const press = (target: string) => page.click(target, { timeout: 400, noWaitAfter: true });
   const actions: [number, () => Promise<unknown>][] = [
     [10, () => press(rng.pick(buttons))],
     [3, () => press(`label:has(input[value=${rng.pick(['s', 'm', 'l'])}])`)],
+    [2, () => press('#workshop-open')],
+    [9, () => press(rng.pick(settings))],
+    [2, () => page.fill('.far input', String(rng.int(0, 100)), { timeout: 400 })],
     [2, () => page.selectOption('#marble', rng.pick(['14', '16', '18']), { timeout: 400 })],
     [3, () => page.keyboard.type(rng.pick(['Anna', 'ß', '♥', ' ', 'x y z', '<b>']), { delay: 20 })],
     [2, () => page.keyboard.press(rng.pick(['Escape', 'Enter', 'Tab', 'Backspace', 'Space']))],

@@ -14,6 +14,9 @@ export const MAX_COLOURS = 8;
 export const SCHEMES = ['kind', 'section', 'word'] as const;
 export type Scheme = (typeof SCHEMES)[number];
 
+/** From this contrast on, letters can be read well. */
+const STANDS_OUT = 3;
+
 /** Colours by hand: the slot and the number of the colour, counted from 0. */
 export type Overrides = Readonly<Record<number, number>>;
 
@@ -34,8 +37,13 @@ export function paint(
   const out = new Array<number>(SLOTS).fill(0);
   const present = KINDS.filter((kind) => zones.includes(kind));
   const rng = createRng(`paint/${seed}`);
+  /** Colours beyond the number of kinds go to further parts of the same kind. */
+  let spare = present.length;
   zones.forEach((kind, i) => {
-    if (scheme === 'kind') out[i] = present.indexOf(kind) % n;
+    if (scheme === 'kind') {
+      const first = zones.indexOf(kind) === i;
+      out[i] = !first && spare < n ? spare++ : present.indexOf(kind) % n;
+    }
     // Counted from the start, because the marble comes that way.
     if (scheme === 'section') out[i] = (zones.length - 1 - i) % n;
     if (scheme === 'word') {
@@ -47,12 +55,16 @@ export function paint(
   zones.forEach((_, i) => {
     out[i] = clampTo(overrides[i], n) ?? out[i];
   });
-  const against = (slot: number) =>
-    hexes.reduce(
-      (best, hex, c) =>
-        contrast(hex, hexes[out[slot]]) > contrast(hexes[best], hexes[out[slot]]) ? c : best,
-      out[slot],
-    );
+  const used = new Set(zones.map((_, i) => out[i]));
+  /** The colour that stands out most, if possible one that would otherwise be left on the shelf. */
+  const against = (slot: number) => {
+    const behind = hexes[out[slot]];
+    const all = hexes.map((hex, colour) => ({ colour, far: contrast(hex, behind) }));
+    const fresh = all.filter((c) => !used.has(c.colour) && c.far > STANDS_OUT);
+    const [best] = (fresh.length > 0 ? fresh : all).sort((a, b) => b.far - a.far);
+    used.add(best.colour);
+    return best.far > 1 ? best.colour : out[slot];
+  };
   const fork = zones.indexOf('switch');
   out[LETTERS] = clampTo(overrides[LETTERS], n) ?? against(0);
   out[FLIPPER] = clampTo(overrides[FLIPPER], n) ?? against(Math.max(0, fork));

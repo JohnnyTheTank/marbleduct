@@ -100,9 +100,18 @@ export function offsets(bodies: readonly BodyInfo[]): V3[] {
   return out;
 }
 
-/** Rows of beds as wide as a picture likes it, the first one at the back on the left. */
-export function bedsOf(count: number, bed: number): [number, number][] {
-  const columns = count <= 3 ? count : Math.ceil(Math.sqrt(count * 1.5));
+/** How much of their depth the beds show, seen from the front and above. */
+const TILT = 0.85;
+
+/**
+ * Rows of beds, the first one at the back on the left. There are as many rows as make the beds
+ * largest in a picture that is so many times as wide as it is high.
+ */
+export function bedsOf(count: number, bed: number, wide = 2): [number, number][] {
+  const size = (columns: number) =>
+    Math.min(wide / columns, 1 / (TILT * Math.ceil(count / columns)));
+  let columns = count;
+  for (let n = count - 1; n > 0; n--) if (size(n) > size(columns) * 1.02) columns = n;
   const rows = Math.ceil(count / columns);
   const step = bed * 1.09;
   return Array.from({ length: count }, (_, i) => {
@@ -118,12 +127,13 @@ export function arrange(
   prints: readonly Print[],
   bed: number,
   steps: readonly { bodies: readonly number[] }[],
+  wide?: number,
 ): Arrangement {
   const floor = Math.min(0, ...bodies.map((b) => b.min[2]));
   const table = { beds: [], bed, floor };
   const shown = bodies.map(() => true);
   if (kind === 'beds' && prints.length > 0) {
-    const beds = bedsOf(prints.length, bed);
+    const beds = bedsOf(prints.length, bed, wide);
     const poses = bodies.map((b) => b.down);
     prints.forEach(({ items }, i) => {
       for (const { body, pose } of items)

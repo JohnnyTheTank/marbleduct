@@ -695,11 +695,19 @@ export class Stage {
     return hi;
   }
 
+  /** Width of the free part of the window compared to its height. */
+  get wide(): number {
+    const { top, right, bottom, left } = this.insets;
+    return Math.max(80, this.width - left - right) / Math.max(80, this.height - top - bottom);
+  }
+
   /** How to see the whole scope in the free part of the window. */
   private fit(from: Vector3): Pick<Shot, 'whole' | 'lift' | 'middleX' | 'middleY'> {
     const { top, right, bottom, left } = this.insets;
-    const w = Math.max(80, this.width - left - right);
-    const h = Math.max(80, this.height - top - bottom);
+    // Beds have corners, which look cut off when they touch the window.
+    const free = this.scope.corners ? 0.94 : 1;
+    const w = Math.max(80, this.width - left - right) * free;
+    const h = Math.max(80, this.height - top - bottom) * free;
     const direction = from.clone().normalize();
     const whole = this.distanceFor(direction, h / this.height, w / this.height);
     const { low, high } = this.outline(direction, whole);
@@ -1327,7 +1335,7 @@ function bedPicture(palette: Palette, bed: number, text: string): CanvasTexture 
   context.beginPath();
   context.roundRect(0, 0, size, size, 7 * mm);
   context.clip();
-  context.globalAlpha = 0.7;
+  context.globalAlpha = 0.92;
   context.fillStyle = ground;
   context.fillRect(0, 0, size, size);
   context.globalAlpha = 0.16;

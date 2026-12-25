@@ -19,8 +19,13 @@
       <h1>Marbleduct</h1>
       <nav>
         <button type="button" id="about-open" data-t="about">How it works</button>
-        <button type="button" id="sound" aria-pressed="false" data-t="sound">Sound</button>
-        <button type="button" id="language" data-t="language">Deutsch</button>
+        <button type="button" id="sound" aria-pressed="false">
+          <span data-t="sound">Sound</span>
+        </button>
+        <button type="button" id="language">
+          <span data-t="language">Deutsch</span>
+          <abbr data-t="languageShort">DE</abbr>
+        </button>
         <a id="github" href="https://github.com/JohnnyTheTank/marbleduct" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
             <path
@@ -42,13 +47,11 @@
         <span data-t="far">Distance between the parts</span>
         <input type="range" min="0" max="100" />
       </label>
-      <div class="walk" hidden>
+      <div class="walk" aria-live="polite" hidden>
         <button type="button" class="before" data-t="before">Back</button>
-        <div aria-live="polite">
-          <strong></strong>
-          <p></p>
-        </div>
+        <strong></strong>
         <button type="button" class="after" data-t="after">Next</button>
+        <p></p>
       </div>
     </div>
 
