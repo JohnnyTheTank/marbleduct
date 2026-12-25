@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { FILAMENTS, filament } from '../src/core/filaments.ts';
+import { FILAMENTS, filament, isFilament } from '../src/core/filaments.ts';
 import { buildRun, toMesh } from '../src/core/geometry.ts';
 import { loadKernel } from '../src/core/kernel.ts';
 import { FLIPPER, LETTERS, paint, SCHEMES } from '../src/core/paint.ts';
 import { SIZES, trackSpec } from '../src/core/params.ts';
 import { planRun } from '../src/core/planner.ts';
+import { createRng } from '../src/core/rng.ts';
 import { shareOut, type ZoneKind, zonesOf } from '../src/core/split.ts';
 import type { Plan } from '../src/core/types.ts';
 import { PLAIN, readLook, writeLook } from '../src/web/look.ts';
+import { mix } from '../src/web/mix.ts';
+import { apart } from '../src/web/palettes.ts';
 import { openEdges } from './shapes.ts';
 
 const ZONES: ZoneKind[] = ['finish', 'track', 'switch', 'track', 'funnel', 'track', 'helix'];
@@ -18,6 +21,48 @@ describe('filaments', () => {
     expect(new Set(FILAMENTS.map((f) => f.code)).size).toBe(30);
     for (const f of FILAMENTS) expect(f.hex).toMatch(/^#[0-9A-F]{6}$/);
     expect(() => filament('12345')).toThrow();
+  });
+});
+
+describe('colours by chance', () => {
+  const dice = (seed: string) => {
+    const rng = createRng(seed);
+    return () => rng.next();
+  };
+
+  it('are eight different spools, whatever the number of colours', () => {
+    for (let n = 1; n <= 8; n++)
+      for (let i = 0; i < 20; i++) {
+        const codes = mix(n, [], dice(`${n}/${i}`));
+        expect(new Set(codes).size).toBe(8);
+        for (const code of codes) expect(isFilament(code)).toBe(true);
+      }
+  });
+
+  it('can be told apart', () => {
+    for (const n of [2, 3, 4])
+      for (let i = 0; i < 40; i++) {
+        const hexes = mix(n, [], dice(`${n}/${i}`))
+          .slice(0, n)
+          .map((code) => filament(code).hex);
+        for (const a of hexes)
+          for (const b of hexes) if (a !== b) expect(apart(a, b)).toBeGreaterThan(0.12);
+      }
+  });
+
+  it('are never the ones from before', () => {
+    let before: string[] = [];
+    for (const n of [1, 2, 3])
+      for (let i = 0; i < 40; i++) {
+        const next = mix(n, before, dice(`${n}/${i}`));
+        expect([...next.slice(0, n)].sort()).not.toEqual([...before.slice(0, n)].sort());
+        before = next;
+      }
+  });
+
+  it('come to an end with a die that always shows the same', () => {
+    const first = mix(1, [], () => 0);
+    expect(mix(1, first, () => 0)).toHaveLength(8);
   });
 });
 

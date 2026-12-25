@@ -1,4 +1,3 @@
-import type { Parts } from './generate.ts';
 import type { MeshData } from './geometry.ts';
 
 export interface PrintEstimate {
@@ -7,25 +6,34 @@ export interface PrintEstimate {
   hours: number;
 }
 
-/**
- * What a run costs to print with two walls, 15 % infill and 0.2 mm layers: the walls go with the
- * surface, the infill with the volume. Fitted to nine runs of all sizes, sliced in Bambu Studio for
- * the A1 in one colour. The filament was within 2 % for each of them, the time within 7 %.
- */
-export function estimate(meshes: readonly MeshData[]): PrintEstimate {
-  let volume = 0;
-  let area = 0;
-  for (const mesh of meshes) {
-    const m = measure(mesh);
-    volume += m.volume;
-    area += m.area;
-  }
-  return { grams: 0.1197 * volume + 0.106 * area, hours: 0.0058 * volume + 0.0042 * area };
+/** What the price of a print goes by. */
+export interface Measures {
+  /** In cm³. */
+  volume: number;
+  /** In cm². */
+  area: number;
+  /** In mm above the bed. */
+  top: number;
 }
 
-/** The same for a run that is printed as it was built, with everything on one bed. */
-export const estimatePrint = ({ run, letters, flipper }: Parts): PrintEstimate =>
-  estimate([run, letters, flipper?.mesh].flatMap((m) => m ?? []));
+/**
+ * What a bed full of meshes costs to print with two walls, 15 % infill and 0.2 mm layers. The filament
+ * goes with the surface and the volume, the time with the surface and the number of layers. Fitted to
+ * eight prints, whole runs and parts of them, sliced in Bambu Studio for the A1 in one colour: the
+ * filament was within 3 % for each of them, the time within 6 %.
+ */
+export function priceOf(measures: readonly Measures[]): PrintEstimate {
+  const sum = (key: 'volume' | 'area') => measures.reduce((total, m) => total + m[key], 0);
+  const top = measures.reduce((highest, m) => Math.max(highest, m.top), 0);
+  return {
+    grams: 0.1197 * sum('volume') + 0.106 * sum('area'),
+    hours: 0.0048 * sum('area') + 0.0049 * top,
+  };
+}
+
+/** The same for meshes that lie on the bed the way they are printed. */
+export const estimate = (meshes: readonly MeshData[]): PrintEstimate =>
+  priceOf(meshes.map(measure));
 
 /** What one change of colour costs with an AMS: the old filament is flushed out, and a tower grows. */
 export const CHANGE = { grams: 0.28, hours: 94 / 3600 };
@@ -65,10 +73,10 @@ export function countChanges(shares: readonly { colour: number; mesh: MeshData }
   return changes;
 }
 
-/** Volume in cm³ and surface in cm². */
-function measure({ positions: v, indices }: MeshData): { volume: number; area: number } {
+export function measure({ positions: v, indices }: MeshData): Measures {
   let volume = 0;
   let area = 0;
+  let top = 0;
   for (let i = 0; i < indices.length; i += 3) {
     const [a, b, c] = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
     const ux = v[b] - v[a];
@@ -83,5 +91,6 @@ function measure({ positions: v, indices }: MeshData): { volume: number; area: n
     area += Math.sqrt(nx * nx + ny * ny + nz * nz) / 2;
     volume += (v[a] * nx + v[a + 1] * ny + v[a + 2] * nz) / 6;
   }
-  return { volume: volume / 1000, area: area / 100 };
+  for (let i = 2; i < v.length; i += 3) top = Math.max(top, v[i]);
+  return { volume: volume / 1000, area: area / 100, top };
 }

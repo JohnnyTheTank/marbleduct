@@ -10,3 +10,4 @@ dist-cli
 # Runs from the command line
 /marbleduct-*.3mf
 /marbleduct-*.stl
+/marbleduct-*.zip

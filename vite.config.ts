@@ -70,7 +70,12 @@ function linkPreview(site = process.env.SITE_URL): Plugin {
       tag('og:type', 'website'),
       tag('og:url', url('')),
       tag('og:title', 'Marbleduct: type a word, print a marble run'),
+      tag(
+        'og:description',
+        'Every word grows its own marble run. Watch it, ride it, print it in your colours.',
+      ),
       tag('og:image', url('social.png')),
+      tag('og:image:alt', 'A marble run in three colours that grew from the word marbleduct'),
       tag('og:image:width', '1280'),
       tag('og:image:height', '640'),
       tag('twitter:card', 'summary_large_image'),

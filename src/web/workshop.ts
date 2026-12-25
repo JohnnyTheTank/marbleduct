@@ -35,6 +35,10 @@ export interface Bench {
   titles: readonly string[];
   /** Slots of the bodies in the jobs. */
   slots: readonly (readonly number[])[];
+  /** Whether every new run gets new colours. */
+  surprise: boolean;
+  /** Whether there are colours from before the last mix. */
+  mixed: boolean;
   /** What there is to say while there are no jobs. */
   notice: Key | null;
 }
@@ -106,6 +110,11 @@ export class Workshop {
   /** The number of a print, or null for all of them. */
   onDownload: (print: number | null) => void = () => {};
   onTestPiece: () => void = () => {};
+  /** New colours by chance. */
+  onMix: () => void = () => {};
+  onSurprise: (on: boolean) => void = () => {};
+  /** The colours before the last mix. */
+  onUnmix: () => void = () => {};
 
   private readonly root: HTMLElement;
   private readonly body: HTMLElement;
@@ -243,7 +252,7 @@ export class Workshop {
         ?.focus({ preventScroll: true });
   }
 
-  private colours({ look, spools }: Bench): HTMLElement {
+  private colours({ look, spools, mixed, surprise }: Bench): HTMLElement {
     const counts = h('fieldset', { class: 'counts' }, h('legend', {}, t('count')));
     for (let n = 1; n <= MAX_COLOURS; n++) {
       const input = h('input', {
@@ -277,7 +286,22 @@ export class Workshop {
       list.append(item);
     });
 
-    const section = h('section', {}, h('h3', {}, t('count')), counts, list);
+    const mix = h('button', { type: 'button', class: 'mix', 'data-key': 'mix' }, t('mix'));
+    mix.addEventListener('click', () => {
+      this.choosing = null;
+      this.onMix();
+    });
+    const chance = h('div', { class: 'chance' }, mix);
+    if (mixed) chance.append(link(t('unmix'), 'unmix', () => this.onUnmix()));
+    const always = h('input', {
+      type: 'checkbox',
+      role: 'switch',
+      checked: surprise,
+      'data-key': 'surprise',
+    });
+    always.addEventListener('change', () => this.onSurprise(always.checked));
+    const section = h('section', {}, h('h3', {}, t('count')), counts, list, chance);
+    section.append(h('label', { class: 'line switch' }, h('span', {}, t('surprise')), always));
     if (look.making.mode !== 'stripes') {
       const scheme = h('select', { 'data-key': 'scheme' });
       for (const s of SCHEMES)

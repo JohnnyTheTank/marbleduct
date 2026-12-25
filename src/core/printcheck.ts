@@ -19,7 +19,7 @@ export interface PrintCheck {
 }
 
 /** Checks what a printer without supports cannot do: flat ceilings and parts that start in mid-air. */
-export function checkPrint(mesh: MeshData, maxAngle = 50): PrintCheck {
+export function checkPrint(mesh: MeshData, maxAngle = 50, layer = LAYER): PrintCheck {
   const { positions: v, indices } = mesh;
   // The angle is measured from the vertical: 45 is a gable, 90 a flat ceiling.
   const limit = -sin((maxAngle * PI) / 180);
@@ -58,7 +58,7 @@ export function checkPrint(mesh: MeshData, maxAngle = 50): PrintCheck {
     facing[b] += nz;
     facing[c] += nz;
   }
-  const floating = findFloating(mesh, facing, bed);
+  const floating = findFloating(mesh, facing, bed, layer);
 
   // Connected flat ceilings, joined through shared vertices.
   const group = new Map<number, number>();
@@ -96,7 +96,12 @@ const LAYER = 0.28;
  * Fills the surface with "water" from the bed upwards. A part that starts in mid-air shows up as a
  * separate puddle; the height at which it joins one that stands on the bed says how bad it is.
  */
-function findFloating(mesh: MeshData, facing: Float64Array, bed: number): Floating[] {
+function findFloating(
+  mesh: MeshData,
+  facing: Float64Array,
+  bed: number,
+  layer: number,
+): Floating[] {
   const { positions: v, indices } = mesh;
   const n = facing.length;
   const start = new Uint32Array(n + 1);
@@ -130,7 +135,7 @@ function findFloating(mesh: MeshData, facing: Float64Array, bed: number): Floati
   const out: Floating[] = [];
   const settle = (low: number, at: number) => {
     const height = z(at) - z(low);
-    if (height > LAYER) out.push({ at: [v[low * 3], v[low * 3 + 1], z(low)], height });
+    if (height > layer) out.push({ at: [v[low * 3], v[low * 3 + 1], z(low)], height });
   };
   for (const i of order) {
     let root = -1;

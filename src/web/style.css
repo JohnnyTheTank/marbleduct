@@ -909,6 +909,61 @@ dialog p {
   outline-offset: 4px;
 }
 
+/* The die for new colours and the way to choose them by hand. */
+.tint {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+#mix {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+#mix svg {
+  fill: currentColor;
+}
+
+@media (hover: hover) {
+  #mix:hover svg {
+    transform: rotate(-14deg) scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #mix svg {
+    transition: transform 0.25s;
+  }
+
+  #mix:active svg {
+    transform: rotate(180deg) scale(1.12);
+  }
+}
+
+.chance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.2rem;
+  margin: 0.9rem 0 0.7rem;
+}
+
+.mix {
+  padding: 0.65rem 1.1rem;
+  border: 2px solid currentColor;
+  border-radius: 99px;
+  background: none;
+  font-weight: 700;
+}
+
 #workshop-open {
   display: flex;
   align-items: center;

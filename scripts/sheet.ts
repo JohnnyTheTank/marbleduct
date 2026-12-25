@@ -19,12 +19,17 @@ async function picture(i: number): Promise<void> {
     scale: 2,
   });
   await playable(page);
-  await page.addStyleTag({ content: 'header, main { display: none !important }' });
+  await page.addStyleTag({ content: 'header, main, #views { display: none !important }' });
   await page.evaluate(() => {
+    (window as any).marbleduct.stage.controls.autoRotate = false;
     // Lays the word out anew, now that nothing else is on the page.
     window.dispatchEvent(new Event('resize'));
+  });
+  // The page notices by itself that its controls are gone, and only then the margins can be set.
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
     const { stage } = (window as any).marbleduct;
-    stage.resize(innerWidth, innerHeight, { top: 30, right: 0, bottom: 30, left: 0 });
+    stage.resize(innerWidth, innerHeight, { top: 26, right: 0, bottom: 26, left: 0 });
   });
   await page.evaluate(() => (window as any).marbleduct.drop(4, 0.4));
   await page.waitForTimeout(2600);

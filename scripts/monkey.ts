@@ -25,6 +25,8 @@ async function monkey(touch: boolean): Promise<boolean> {
     '#rain',
     '#ride',
     '#new-run',
+    '#mix',
+    '.mix',
     '#pause',
     '#stop',
     '#restart',

@@ -130,29 +130,30 @@ export function paletteFor(word: string): Palette {
   return createRng(`palette/${normalizeSeed(word)}`).pick(PALETTES);
 }
 
+/** A colour in Oklab: how light it is, how red or green, how yellow or blue. */
+export function lab(hex: string): [number, number, number] {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * b);
+  const m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b);
+  const s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+  return [
+    0.2105 * l + 0.7936 * m - 0.0041 * s,
+    1.978 * l - 2.4286 * m + 0.4506 * s,
+    0.0259 * l + 0.7828 * m - 0.8087 * s,
+  ];
+}
+
 /** Distance of two colours, roughly as the eye sees it: 0 is the same, 1 black and white. */
 export function apart(a: string, b: string): number {
-  const lab = (hex: string) => {
-    const [r, g, b] = [1, 3, 5].map((i) => {
-      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
-      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    // Oklab
-    const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * b);
-    const m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b);
-    const s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
-    return [
-      0.2105 * l + 0.7936 * m - 0.0041 * s,
-      1.978 * l - 2.4286 * m + 0.4506 * s,
-      0.0259 * l + 0.7828 * m - 0.8087 * s,
-    ];
-  };
   const [p, q] = [lab(a), lab(b)];
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 }
 
 /** Below this, a part of the run gets lost in front of the page. */
-const LOST = 0.13;
+export const LOST = 0.13;
 
 /** The page of a word, or another one if the chosen colours would not stand out from it. */
 export function pageFor(word: string, hexes: readonly string[]): Palette {

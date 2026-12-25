@@ -1,8 +1,10 @@
-# Puts the page on GitHub Pages. Only runs when started by hand; it needs Pages to be switched on in
-# the repository settings with "GitHub Actions" as the source.
+# Puts the page on GitHub Pages with every push to main. Pages has to be switched on in the repository
+# settings with "GitHub Actions" as the source.
 name: Pages
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

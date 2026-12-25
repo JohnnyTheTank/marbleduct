@@ -88,14 +88,15 @@ describe('the print estimate', () => {
     const { bodies } = await testPiece(16);
     const { grams, hours } = estimate(bodies.map((b) => b.mesh));
     expect(Math.abs(grams / 39.1 - 1)).toBeLessThan(0.06);
-    expect(Math.abs(hours / 1.79 - 1)).toBeLessThan(0.15);
+    expect(Math.abs(hours / 1.79 - 1)).toBeLessThan(0.08);
   });
 
   it('knows the filament of a run', async () => {
     const { bodies, maker } = await generate('Emma', { size: 'm' });
     maker.free();
-    const { grams } = estimate(bodies.map((b) => b.mesh));
+    const { grams, hours } = estimate(bodies.map((b) => b.mesh));
     expect(Math.abs(grams / 249.56 - 1)).toBeLessThan(0.04);
+    expect(Math.abs(hours / 9.74 - 1)).toBeLessThan(0.08);
   });
 });
 

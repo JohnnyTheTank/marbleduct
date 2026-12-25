@@ -1,7 +1,8 @@
 import { soften } from './edges.ts';
 import { fromMesh, type MeshData, toMesh } from './geometry.ts';
 import type { ManifoldToplevel } from './kernel.ts';
-import { flawsOf } from './parts.ts';
+import { flawsOf, withoutLumps } from './parts.ts';
+import { checkPrint, type Floating } from './printcheck.ts';
 import type { RunResult } from './sim.ts';
 import { runTrial } from './stress.ts';
 import type { Plan } from './types.ts';
@@ -30,8 +31,13 @@ export const alone = (k: ManifoldToplevel): Crew => ({
 
 /** Where softening an edge leaves something in the air, this much around it stays as it was, in mm. */
 const KEEP = { half: 3, below: 4, above: 1 };
+/** What begins in mid-air less than this before it meets the rest never becomes a layer, in mm. */
+const SPECK = 0.03;
 /** Points closer to a flat face than this are not worth a corner. */
 const FLAT = 0.03;
+
+/** How much of a body hangs in the air for a moment, in mm. */
+const heightOf = (spots: readonly Floating[]) => spots.reduce((sum, f) => sum + f.height, 0);
 
 /** Takes the sharpness off, but not where something would hang in the air afterwards. */
 export function softened(k: ManifoldToplevel, mesh: MeshData, width: number): Softened {
@@ -44,7 +50,21 @@ export function softened(k: ManifoldToplevel, mesh: MeshData, width: number): So
   let soft = cut.trimByPlane([0, 0, 1], foot);
   cut.delete();
   const hand = (result: typeof soft, slim: number): Softened => {
-    const out = toMesh(result);
+    let out = toMesh(result);
+    // Ceilings that are almost level begin with a scrap of a layer that nothing holds.
+    let scraps = checkPrint(out, undefined, SPECK).floating;
+    for (let round = 0; round < 2 && scraps.length > 0; round++) {
+      const planed = withoutLumps(k, result, scraps);
+      if (!planed) break;
+      const mesh = toMesh(planed);
+      const left = checkPrint(mesh, undefined, SPECK).floating;
+      if (heightOf(left) >= heightOf(scraps)) {
+        planed.delete();
+        break;
+      }
+      if (result !== light) result.delete();
+      [result, out, scraps] = [planed, mesh, left];
+    }
     light.delete();
     if (result !== light) result.delete();
     return { mesh: out, slim };

@@ -351,10 +351,10 @@ export class Stage {
     });
   }
 
-  /** The colour of every slot. A run that is still sinking into the ground keeps its old ones. */
-  setTints(hexes: readonly string[]): void {
+  /** The colour of every slot. A run that is `leaving` keeps its old ones until it is gone. */
+  setTints(hexes: readonly string[], leaving = false): void {
     this.tints = hexes;
-    if (this.visible && this.growing !== 'down') this.paintRun();
+    if (this.visible && !leaving && this.growing !== 'down') this.paintRun();
   }
 
   /** Stripes of colour from the given heights on; without any, every slot has its own colour. */

@@ -1,12 +1,13 @@
 import './style.css';
 import { stepsOf, titlesOf } from '../core/guide.ts';
-import { FLIPPER, paint as shareColours } from '../core/paint.ts';
+import { FLIPPER, MAX_COLOURS, paint as shareColours } from '../core/paint.ts';
 import type { SizeId } from '../core/params.ts';
 import { type Print, stripeHeights } from '../core/prints.ts';
 import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
 import { aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
 import { type Look, PLAIN, readLook, spoolsOf, writeLook } from './look.ts';
+import { mix, surprises } from './mix.ts';
 import { type Palette, pageFor, paletteFor } from './palettes.ts';
 import { drawPicture } from './picture.ts';
 import { Poster } from './poster.ts';
@@ -108,6 +109,8 @@ function readAddress(): void {
   const d = hash.get('d') ?? '16';
   marble.value = [...marble.options].some((o) => o.value === d) ? d : '16';
   look = readLook(hash);
+  // Who comes without a link gets colours that nobody else has.
+  if (!hash.has('w')) look = { ...look, spools: mix(look.count, []) };
   view = { ...WHOLE, kind: VIEWS.find((v) => v === hash.get('v')) ?? 'whole' };
 }
 
@@ -157,6 +160,9 @@ const wish = (): Wish => {
 
 const topOfRun = () => bodies[0]?.max[2] ?? current?.max[2] ?? 100;
 
+/** Whether the run that is shown makes room for the next one. */
+let leaving = false;
+
 /** Shares the colours out to the parts of the run. */
 function colour(shown: Look = look): number[] {
   const spools = spoolsOf(shown, paletteFor(painted));
@@ -165,7 +171,8 @@ function colour(shown: Look = look): number[] {
   const numbers = shareColours(zones, hexes, shown.scheme, normalizeSeed(painted), shown.overrides);
   const striped = shown.making.mode === 'stripes';
   tints = numbers.map((n) => hexes[striped ? 0 : n]);
-  stage.setTints(tints);
+  stage.setTints(tints, leaving);
+  if (leaving) return numbers;
   const heights = striped ? stripeHeights(shown.making, hexes.length, topOfRun()) : [];
   stage.setStripes(heights.map((z, i) => ({ z, hex: hexes[i + 1] })));
   return numbers;
@@ -188,6 +195,8 @@ function refresh(): void {
     costs,
     titles: titles(),
     slots: bodies.map((b) => b.slots),
+    mixed: shelved.length > 0,
+    surprise: surprises.colours,
     notice,
   });
   showViews();
@@ -294,14 +303,28 @@ function play(count = 1, every = 0.12, along = false): void {
   tell({ type: 'drop', count, every });
 }
 
+/** Colours from before the last mixes, the newest at the end. */
+const shelved: Look['spools'][] = [];
+/** The look with colours by chance. */
+function mixed(): Look {
+  const before = spoolsOf({ ...look, count: MAX_COLOURS }, paletteFor(painted)).map((s) => s.code);
+  shelved.push(look.spools);
+  return { ...look, spools: mix(look.count, before) };
+}
+
 let lastKey = '';
-function grow(): void {
+let lastWord = '';
+/** Grows the run for what is in the field. A new word brings new colours, unless a link gave them. */
+function grow(given = false): void {
   const { word, size, marble: d } = settings();
   if (broken || !normalizeSeed(word)) return;
   const key = `${word}/${size}/${d}`;
   if (key === lastKey) return;
   // Parts that were painted by hand belong to the run they were painted on.
   if (lastKey) look = { ...look, overrides: {}, making: { ...look.making, stripes: null } };
+  const seed = normalizeSeed(word);
+  if (!given && lastWord && seed !== lastWord && surprises.colours) look = mixed();
+  lastWord = seed;
   lastKey = key;
   request++;
   turn++;
@@ -318,6 +341,7 @@ function grow(): void {
   setPlayable(false);
   setPaused(false);
   sweep();
+  leaving = true;
   paint(word);
   say(() => t('planning'));
   writeAddress();
@@ -414,6 +438,7 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       break;
     case 'built':
       current = data.run;
+      leaving = false;
       bodies = [];
       refresh();
       stage.showRun({ pieces: data.pieces, sky: data.sky, run: data.run });
@@ -588,6 +613,17 @@ workshop.onChange = (next) => {
   if (playable) report(describe);
   if (!possible().includes(view.kind)) changeView({ ...view, kind: 'whole' });
 };
+const mixColours = () => workshop.onChange(mixed());
+workshop.onMix = mixColours;
+workshop.onSurprise = (on) => {
+  surprises.colours = on;
+  refresh();
+};
+workshop.onUnmix = () => {
+  const spools = shelved.pop();
+  if (spools !== undefined) workshop.onChange({ ...look, spools });
+};
+$('mix').addEventListener('click', mixColours);
 workshop.onPreview = (next) => colour(next);
 workshop.onPoint = (slots) => stage.highlight(slots);
 workshop.onToggle = (open) => {
@@ -610,7 +646,7 @@ let typing = 0;
 input.addEventListener('input', () => {
   poster.set(input.value.trim());
   clearTimeout(typing);
-  typing = window.setTimeout(grow, 420);
+  typing = window.setTimeout(() => grow(), 420);
 });
 $('new-run').addEventListener('click', () => {
   clearTimeout(typing);
@@ -664,7 +700,7 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('hashchange', () => {
   readAddress();
   poster.set(input.value.trim());
-  grow();
+  grow(true);
 });
 
 function translate(): void {
@@ -678,6 +714,7 @@ function translate(): void {
       return p;
     }),
   );
+  for (const name of ['aria-label', 'title']) $('mix').setAttribute(name, t('mix'));
   status.textContent = state();
   refresh();
 }

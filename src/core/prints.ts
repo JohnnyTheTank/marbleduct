@@ -1,5 +1,5 @@
 /** From bodies to print jobs: what lies on which bed, in which colour, and what it costs. */
-import { CHANGE, countChanges, estimate, type PrintEstimate } from './estimate.ts';
+import { CHANGE, countChanges, measure, type PrintEstimate, priceOf } from './estimate.ts';
 import type { MeshData } from './geometry.ts';
 import type { Body, Making, Mode } from './make.ts';
 import { layOut, type Plate, type Spot } from './plates.ts';
@@ -102,7 +102,7 @@ export function printsOf(
 ): Print[] {
   const { mode, bed, ams } = making;
   const lying = bodies.map((b) => moved(b.mesh, b.down));
-  const costs = lying.map((mesh) => estimate([mesh]));
+  const measures = lying.map(measure);
   const jobs = (
     kind: Print['kind'],
     own: number[],
@@ -131,8 +131,7 @@ export function printsOf(
           : changes.length;
       // Without an AMS, somebody has to come and change it. Nobody knows how long that takes.
       const byItself = mode === 'mixed' || ams ? swaps : 0;
-      const sum = (key: 'grams' | 'hours') =>
-        mine.reduce((total, { body }) => total + costs[body][key], byItself * CHANGE[key]);
+      const price = priceOf(mine.map(({ body }) => measures[body]));
       return {
         kind,
         colours: use,
@@ -140,8 +139,8 @@ export function printsOf(
         changes,
         swaps,
         fits,
-        grams: sum('grams'),
-        hours: sum('hours'),
+        grams: price.grams + byItself * CHANGE.grams,
+        hours: price.hours + byItself * CHANGE.hours,
       };
     });
 

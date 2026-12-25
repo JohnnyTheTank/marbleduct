@@ -327,19 +327,18 @@ const LUMP = { height: 9, ceiling: 16 };
 
 /**
  * Borders between parts sometimes leave a small lump below a wall that hangs in the air. Without it,
- * the printer has a bridge of a few millimetres to draw instead.
+ * the printer has a bridge of a few millimetres to draw instead. Returns null if there is none.
  */
-function trimmed(
+export function withoutLumps(
   k: ManifoldToplevel,
-  arena: Arena,
   part: Manifold,
-): { mesh: MeshData; flaws: Flaws } {
-  let mesh = toMesh(part);
-  let flaws = flawsOf(mesh);
+  floating: readonly Floating[],
+): Manifold | null {
+  const arena = new Arena();
   const lumps: Manifold[] = [];
   const reach = 20;
   // Just below the height at which a lump meets the rest, it still is a body of its own.
-  for (const { at, height } of flaws.floating) {
+  for (const { at, height } of floating) {
     if (height > LUMP.height) continue;
     const [x, y, z] = at;
     const cube = arena.keep(k.Manifold.cube([2 * reach, 2 * reach, height + 0.01]));
@@ -352,15 +351,26 @@ function trimmed(
       const low = Math.abs(min[2] - z) < 0.05;
       const inside =
         max[0] < x + reach - 0.1 && min[0] > x - reach + 0.1 && max[1] < y + reach - 0.1;
-      if (here && low && inside && m.slice(max[2] - 0.05).area() < LUMP.ceiling) lumps.push(m);
+      // Ceilings that are almost level become a lot wider within the last bit.
+      if (here && low && inside && m.slice(max[2] - 0.002).area() < LUMP.ceiling) lumps.push(m);
     }
   }
-  if (lumps.length > 0) {
-    const cut = arena.keep(part.subtract(arena.keep(k.Manifold.union(lumps))));
-    mesh = toMesh(cut);
-    flaws = flawsOf(mesh);
-  }
-  return { mesh, flaws };
+  const cut = lumps.length > 0 ? part.subtract(arena.keep(k.Manifold.union(lumps))) : null;
+  arena.free();
+  return cut;
+}
+
+function trimmed(
+  k: ManifoldToplevel,
+  arena: Arena,
+  part: Manifold,
+): { mesh: MeshData; flaws: Flaws } {
+  const mesh = toMesh(part);
+  const flaws = flawsOf(mesh);
+  const cut = withoutLumps(k, part, flaws.floating);
+  if (!cut) return { mesh, flaws };
+  const better = toMesh(arena.keep(cut));
+  return { mesh: better, flaws: flawsOf(better) };
 }
 
 /** Whether nothing speaks against printing a part. */

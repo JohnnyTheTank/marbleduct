@@ -96,6 +96,7 @@ async function desktop() {
   await page.click('#new-run');
   await playable(page);
   check('grows a new run', (await page.inputValue('#input')) !== before);
+  await chance(page);
   await page.click('#rain');
   await page.keyboard.type('Trevi');
   await page.waitForFunction(() => location.hash.includes('w=Trevi'));
@@ -103,6 +104,33 @@ async function desktop() {
   check('starts a new word by typing', (await page.inputValue('#input')) === 'Trevi');
   check('no complaints in the console', problems.length === 0, problems);
   await close();
+}
+
+/** Colours by chance: with every new word, with the die, and only then. */
+async function chance(page: Page) {
+  const colours = () =>
+    page.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('c') ?? '');
+  const own = await colours();
+  check('gives a new run its own colours', own.split('.').length === 3, own);
+  await page.click('label:has(#sizes input[value=m]), #sizes label:has(input[value=m])');
+  await playable(page);
+  check('keeps them for another size', (await colours()) === own);
+  await page.click('#mix');
+  const mixed = await colours();
+  check('mixes new colours with the die', mixed !== own && mixed.split('.').length === 3, mixed);
+  await page.click('#workshop-open');
+  await page.click('.mix');
+  check('mixes them in the panel as well', (await colours()) !== mixed);
+  await page.click('[data-key=unmix]');
+  check('finds the way back to the last ones', (await colours()) === mixed);
+  await page.click('.switch:has([data-key=surprise])');
+  await page.click('#workshop .shut');
+  await page.click('#new-run');
+  await playable(page);
+  check('leaves the colours alone if somebody wants that', (await colours()) === mixed);
+  await page.click('#workshop-open');
+  await page.click('.switch:has([data-key=surprise])');
+  await page.click('#workshop .shut');
 }
 
 async function keyboard() {
