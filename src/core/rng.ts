@@ -60,7 +60,10 @@ export function createRng(text: string): Rng {
   };
 }
 
+/** Longer words are cut. */
+export const MAX_WORD = 40;
+
 /** The word as the generator sees it: case, outer spaces and repeated spaces do not matter. */
 export function normalizeSeed(word: string): string {
-  return word.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 40);
+  return word.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, MAX_WORD);
 }

@@ -1,8 +1,9 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { estimatePrint } from '../src/core/estimate.ts';
-import { exportParts, fileName, to3mf, toStl } from '../src/core/export.ts';
+import { exportParts, to3mf, toStl } from '../src/core/export.ts';
 import { generate, type MarbleRun } from '../src/core/generate.ts';
+import { fileName } from '../src/core/names.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
 import { missingLetters } from '../src/core/sign.ts';
 import { rollMarble } from '../src/core/sim.ts';
@@ -164,11 +165,18 @@ describe('STL and names', () => {
   });
 
   it('makes safe file names', () => {
-    expect(fileName(WORD, 'l')).toBe('marbleduct-grusse-kusse-3-l');
-    expect(fileName('../../etc/passwd', 's')).toBe('marbleduct-etc-passwd-s');
+    expect(fileName('Pont du Gard', 's')).toBe('marbleduct-pont-du-gard-s');
     expect(fileName('Анна', 'm')).toBe('marbleduct-анна-m');
-    expect(fileName('🎉', 'm')).toBe('marbleduct-1f389-m');
-    expect(fileName('Kyōto', 's', 14)).toBe('marbleduct-kyoto-s-14mm');
+    expect(fileName('Kyōto', 's', 14)).toBe('marbleduct-kyōto-s-14mm');
+    expect(fileName(WORD, 'l')).toMatch(/^marbleduct-grüße-küsse-3-[0-9a-f]{4}-l$/);
+    expect(fileName('../../etc/passwd', 's')).toMatch(/^marbleduct-etc-passwd-[0-9a-f]{4}-s$/);
+    expect(fileName('🎉', 'm')).toMatch(/^marbleduct-run-[0-9a-f]{4}-m$/);
     expect(fileName('x'.repeat(300), 's')).toHaveLength('marbleduct--s'.length + 40);
+  });
+
+  it('gives different runs different names', () => {
+    const words = ['Zoe', 'Zoë', 'C', 'C++', 'C#', 'a b', 'a-b', 'I you', 'I ♥ you', '🎉', '🎈'];
+    expect(new Set(words.map((word) => fileName(word, 'm'))).size).toBe(words.length);
+    expect(fileName(' pont  DU gard ', 's')).toBe(fileName('Pont du Gard', 's'));
   });
 });

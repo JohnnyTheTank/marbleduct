@@ -125,7 +125,7 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
     ),
     '_rels/.rels': strToU8(
       `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>${
-        thumbnail
+        thumbnail?.length
           ? '<Relationship Target="/Metadata/thumbnail.png" Id="rel1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>'
           : ''
       }</Relationships>`,
@@ -133,7 +133,7 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
     '3D/3dmodel.model': strToU8(xml.join('')),
   };
   files['Metadata/model_settings.config'] = strToU8(slicerSettings(parts, objects));
-  if (thumbnail) files['Metadata/thumbnail.png'] = thumbnail;
+  if (thumbnail?.length) files['Metadata/thumbnail.png'] = thumbnail;
   return zipSync(files, { level: 6 });
 }
 
@@ -190,20 +190,4 @@ function writeFacets(out: DataView, start: number, { positions: v, indices }: Me
       for (let q = 0; q < 3; q++) out.setFloat32(o + 12 + j * 12 + q * 4, v[p + q], true);
     });
   }
-}
-
-/** Name of the file for a word, without the ending. Different runs get different names. */
-export function fileName(word: string, size: string, marble = 16): string {
-  const slug = word
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/ß/g, 'ss')
-    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '-')
-    .replace(/^-|-$/g, '');
-  // Pictures and signs are no good in file names, their numbers are.
-  const code = () => [...word.trim()].map((c) => c.codePointAt(0)?.toString(16)).join('-');
-  const name = [...(slug || code())].slice(0, 40).join('').replace(/-$/, '');
-  return `marbleduct-${name || 'run'}-${size}${marble === 16 ? '' : `-${marble}mm`}`;
 }

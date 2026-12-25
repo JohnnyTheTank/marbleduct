@@ -1,7 +1,8 @@
 import kernelUrl from 'manifold-3d/manifold.wasm?url';
 import { estimatePrint } from '../core/estimate.ts';
-import { exportParts, fileName, to3mf } from '../core/export.ts';
+import { exportParts, to3mf } from '../core/export.ts';
 import { generate, type MarbleRun, NoRunError } from '../core/generate.ts';
+import { fileName } from '../core/names.ts';
 import { missingLetters } from '../core/sign.ts';
 import { testPiece, testPieceInfo } from '../core/testpiece.ts';
 import { bakeSky, shade } from './bake.ts';

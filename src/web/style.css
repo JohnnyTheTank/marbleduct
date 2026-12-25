@@ -176,6 +176,15 @@ main::before {
   opacity: 0;
 }
 
+/* A finger cannot hover: what it does not see, it must not press. */
+@media (hover: none) {
+  .riding #form:not(:focus-within),
+  .riding .take:not(:focus-within),
+  .riding header:not(:focus-within) {
+    pointer-events: none;
+  }
+}
+
 .riding .play > button:not(#drop, [aria-pressed="true"]) {
   background-color: var(--ground);
 }
@@ -476,6 +485,10 @@ noscript {
 }
 
 @media (max-width: 480px) {
+  #status {
+    min-height: 3.9em;
+  }
+
   h1 {
     font-size: 1.1rem;
   }
@@ -553,7 +566,7 @@ noscript {
   }
 
   #status {
-    min-height: 2.6em;
+    min-height: 3.9em;
     margin-top: 0.4rem;
     font-size: 0.8125rem;
   }

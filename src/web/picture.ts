@@ -1,5 +1,5 @@
 /** The run as a poster to share or to hang up, drawn like the page. */
-import { fileName } from '../core/export.ts';
+import { fileName } from '../core/names.ts';
 import type { Palette } from './palettes.ts';
 import type { Poster } from './poster.ts';
 import type { RunSummary } from './protocol.ts';
@@ -109,11 +109,20 @@ async function loadStretched(name: string, stretch: number): Promise<string> {
   return family;
 }
 
+/** Style sheets from elsewhere, say of a browser extension, keep their rules to themselves. */
+function rulesOf(sheet: CSSStyleSheet): Iterable<CSSRule> {
+  try {
+    return sheet.cssRules;
+  } catch {
+    return [];
+  }
+}
+
 /** Source, weights and letters of every file of the typeface, read from the style sheets. */
 function descriptors(): [string, string, string][] {
   const out: [string, string, string][] = [];
   for (const sheet of document.styleSheets) {
-    for (const rule of sheet.cssRules) {
+    for (const rule of rulesOf(sheet)) {
       if (!(rule instanceof CSSFontFaceRule)) continue;
       const read = (key: string) => rule.style.getPropertyValue(key);
       if (!read('font-family').includes(FAMILY)) continue;

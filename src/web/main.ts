@@ -4,6 +4,7 @@ import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
 import { aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
 import { type Palette, paletteFor } from './palettes.ts';
+import { drawPicture } from './picture.ts';
 import { Poster } from './poster.ts';
 import type {
   GeneratorMessage,
@@ -147,6 +148,7 @@ function describe(): string {
 function start(): void {
   if (!proven || !grown || playable) return;
   setPlayable(true);
+  exporting = false;
   report(describe);
   tell({ type: 'drop', count: 3, every: 0.55 });
 }
@@ -172,6 +174,7 @@ for (const worker of [generator, physics])
 
 generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
   if (broken) return;
+  if (data.type === 'file' && data.what !== 'testpiece') exporting = false;
   // A file that was asked for is saved, even if the page has moved on to another run.
   if (data.type === 'file')
     save(data.name, new Blob([data.data as Uint8Array<ArrayBuffer>], { type: 'model/3mf' }));
@@ -211,7 +214,6 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       start();
       break;
     case 'file':
-      download.disabled = !playable;
       say(() => t(current?.forks.length ? 'savedFlipper' : 'saved'));
       break;
     case 'failed':
@@ -262,8 +264,11 @@ stage.onRideEnd = () => {
   document.body.classList.remove('riding');
 };
 
+// The buttons stay enabled meanwhile: a disabled one would lose the focus of the keyboard.
+let exporting = false;
 download.addEventListener('click', async () => {
-  download.disabled = true;
+  if (exporting) return;
+  exporting = true;
   // Whatever changes while the picture is taken, the file is the run of this moment.
   const id = request;
   const colors: [string, string] = [palette.run, palette.sign];
@@ -271,18 +276,20 @@ download.addEventListener('click', async () => {
   ask({ type: 'export', id, colors, thumbnail }, [thumbnail.buffer as ArrayBuffer]);
 });
 
+let drawing = false;
+const noPicture = () => t('noPicture');
 picture.addEventListener('click', async () => {
-  picture.disabled = true;
+  if (drawing || !current) return;
+  drawing = true;
   try {
-    const { drawPicture } = await import('./picture.ts');
-    if (!current || !playable) return;
     const { name, data } = await drawPicture(stage, poster, current, palette);
     save(name, data);
+    if (state === noPicture) say(describe);
   } catch (error) {
     console.error(error);
-    say(() => t('noPicture'));
+    say(noPicture);
   } finally {
-    picture.disabled = !playable;
+    drawing = false;
   }
 });
 
@@ -399,6 +406,8 @@ function layout(): void {
   poster.show();
 }
 window.addEventListener('resize', layout);
+// The text of the status can take more lines than there was room for.
+new ResizeObserver(layout).observe(document.querySelector('main') as HTMLElement);
 
 const applyCalm = () => {
   stage.calm = calm.matches;
@@ -417,7 +426,8 @@ setPlayable(false);
 paint(input.value);
 layout();
 poster.set(input.value.trim());
-document.fonts.ready.then(() => poster.show());
+// Each part of the alphabet is a file of its own, loaded with the first word that needs it.
+document.fonts.addEventListener('loadingdone', () => poster.show());
 grow();
 
 // For measuring and filming, see scripts/.

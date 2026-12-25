@@ -3,16 +3,11 @@ import { statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { estimatePrint } from './core/estimate.ts';
-import {
-  type ExportInfo,
-  type ExportPart,
-  exportParts,
-  fileName,
-  to3mf,
-  toStl,
-} from './core/export.ts';
+import { type ExportInfo, type ExportPart, exportParts, to3mf, toStl } from './core/export.ts';
 import { generate } from './core/generate.ts';
+import { fileName } from './core/names.ts';
 import { SIZES, type SizeId } from './core/params.ts';
+import { MAX_WORD } from './core/rng.ts';
 import { TEST_MARBLES } from './core/stress.ts';
 import { testPiece, testPieceInfo } from './core/testpiece.ts';
 
@@ -50,7 +45,8 @@ const { values, positionals } = parseArgs({
     help: { type: 'boolean', short: 'h', default: false },
   },
 });
-const word = positionals.join(' ').trim();
+const given = positionals.join(' ').trim().replace(/\s+/g, ' ');
+const word = [...given].slice(0, MAX_WORD).join('').trim();
 if (values.help || (!word && !values['test-piece'])) {
   console.log(HELP);
   process.exit(values.help ? 0 : 1);
@@ -80,6 +76,7 @@ if (values['test-piece']) {
 const say = (text: string) => {
   if (!values.json) console.log(text);
 };
+if (word !== given) say(`Cut to   "${word}", ${MAX_WORD} characters are the limit`);
 const run = await generate(word, {
   size,
   marble,

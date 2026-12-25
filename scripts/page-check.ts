@@ -124,6 +124,109 @@ async function keyboard() {
   await close();
 }
 
+/** What only happens on phones, on weak connections or once a night. */
+async function rough() {
+  const phone = await openPage({ hash: '#w=Emma&s=s', width: 390, height: 844, touch: true });
+  await playable(phone.page);
+  await phone.page.tap('#ride');
+  await phone.page.waitForTimeout(700);
+  const large = await phone.page.locator('label:has(input[value=l])').boundingBox();
+  const lucky = await phone.page.locator('#surprise').boundingBox();
+  for (const box of [large, lucky])
+    if (box) await phone.page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await phone.page.waitForTimeout(700);
+  const address = await phone.page.evaluate(() => location.hash);
+  check('a finger does not press what the ride hides', address === '#w=Emma&s=s', address);
+  await phone.page.tap('#ride');
+  await phone.page.waitForTimeout(700);
+  await phone.page.tap('label:has(input[value=m])');
+  await phone.page.waitForFunction(() => location.hash.includes('s=m'));
+  check('the controls are back after the ride', true);
+  await phone.close();
+
+  const small = await openPage({
+    hash: `#${new URLSearchParams({ w: 'I ♥ Kyōto 東', s: 'l' })}`,
+    width: 320,
+    height: 568,
+    locale: 'de-DE',
+  });
+  await playable(small.page);
+  await small.page.waitForTimeout(300);
+  const room = await small.page.evaluate(() => ({
+    needed: document.querySelector('main')?.offsetHeight ?? 0,
+    kept: Number.parseFloat(document.documentElement.style.getPropertyValue('--bottom')),
+  }));
+  check('the run makes room for a long status', room.kept >= room.needed, room);
+  await small.page.screenshot({ path: 'out/check-long-status.png' });
+  await small.close();
+
+  const { page, close } = await openPage({ hash: '#w=marbleduct&s=s', width: 1200, height: 800 });
+  await playable(page);
+  const word = () =>
+    page.evaluate(() => {
+      const lines = [...document.querySelectorAll('#word span')];
+      return Math.max(...lines.map((e) => (e as HTMLElement).offsetWidth)) / innerWidth;
+    });
+  await page.evaluate(() => {
+    location.hash = '#w=Łōřşğł&s=s';
+  });
+  await playable(page);
+  await page.waitForTimeout(500);
+  const share = await word();
+  check('the big word fits in every alphabet', share > 0.8 && share < 1, share);
+
+  // Zoomed in, then a longer text in the status.
+  const distance = () =>
+    page.evaluate(() => {
+      const { camera, controls } = (window as any).marbleduct.stage;
+      return camera.position.distanceTo(controls.target);
+    });
+  await page.mouse.move(600, 300);
+  await page.mouse.wheel(0, -600);
+  await page.waitForTimeout(1500);
+  const near = await distance();
+  await page.setViewportSize({ width: 1200, height: 780 });
+  await page.waitForTimeout(300);
+  const after = await distance();
+  check('a new window size keeps the zoom', Math.abs(after / near - 1) < 0.1, { near, after });
+
+  const picture = async () => {
+    const pending = page.waitForEvent('download', { timeout: 3000 }).catch(() => null);
+    await page.click('#picture');
+    return (await pending) !== null;
+  };
+  const shadows = () =>
+    page.evaluate(() => {
+      const { stage } = (window as any).marbleduct;
+      const canvas = stage.still(300, 300, 0.9) as HTMLCanvasElement;
+      const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+      const { data } = context.getImageData(0, 0, 300, 300);
+      // Shadows on the ground are the only half transparent pixels.
+      let count = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 60 && data[i] < 200) count++;
+      return count;
+    });
+  const lit = await shadows();
+  await page.evaluate(() => {
+    const { renderer } = (window as any).marbleduct.stage;
+    (window as any).loss = renderer.getContext().getExtension('WEBGL_lose_context');
+    (window as any).loss.loseContext();
+  });
+  await page.waitForTimeout(300);
+  check('no empty poster without a GPU', !(await picture()));
+  check('but a word about it', /could not be saved/.test((await status(page)) ?? ''));
+  await page.evaluate(() => (window as any).loss.restoreContext());
+  await page.waitForTimeout(700);
+  const again = await shadows();
+  check('shadows return with the GPU', lit > 500 && Math.abs(again / lit - 1) < 0.1, {
+    lit,
+    again,
+  });
+  check('and so does the poster', await picture());
+  check('and the text', !/could not be saved/.test((await status(page)) ?? ''), await status(page));
+  await close();
+}
+
 /** Things people do faster than the page expects. */
 async function hasty() {
   const { page, problems, close } = await openPage({ hash: '#w=&s=m' });
@@ -255,7 +358,8 @@ async function phone(width: number, height: number, locale = 'en-US') {
   await close();
 }
 
-await Promise.all([desktop(), keyboard(), hasty()]);
+await Promise.all([desktop(), keyboard()]);
+await Promise.all([hasty(), rough()]);
 await Promise.all([
   offline('the geometry kernel', /manifold.*\.wasm/, true),
   offline('the generator', /generator\.worker/, false),

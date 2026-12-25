@@ -32,6 +32,7 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { RenderMesh, SkyVolume } from './bake.ts';
+import { Pace } from './pace.ts';
 import type { Palette } from './palettes.ts';
 import { type PhysicsFrame, type RunSummary, STRIDE } from './protocol.ts';
 import {
@@ -155,10 +156,8 @@ export class Stage {
   private width = 1;
   private height = 1;
   private insets = { top: 0, right: 0, bottom: 0, left: 0 };
-  private readonly timer: GpuTimer;
-  private slowFrames = 0;
-  private calmFrames = 0;
-  private readonly recent: number[] = [];
+  private timer: GpuTimer;
+  private readonly pace = new Pace();
   private touched = 0;
   /** On the way back to the front, where the word on the desk can be read. */
   private homing = false;
@@ -173,6 +172,12 @@ export class Stage {
     });
     this.renderer.setClearColor(0x000000, 0);
     this.timer = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
+    // Phones take the GPU away from pages in the background. three.js loads everything again but
+    // the pictures it had drawn itself.
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.timer = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
+      this.sunDirty = true;
+    });
 
     this.sunTarget = new WebGLRenderTarget(SUN_MAP, SUN_MAP, { depthBuffer: true });
     this.sunTarget.texture.minFilter = NearestFilter;
@@ -289,13 +294,17 @@ export class Stage {
   }
 
   resize(width: number, height: number, insets = this.insets): void {
-    this.width = width;
-    this.height = height;
+    const sharpest = Math.min(window.devicePixelRatio || 1, 2);
+    // A new size clears the picture, so it is only set if it is new.
+    if (width !== this.width || height !== this.height || sharpest !== this.maxPixelRatio) {
+      this.width = width;
+      this.height = height;
+      this.maxPixelRatio = sharpest;
+      this.applyPixelRatio(sharpest);
+    }
     this.insets = insets;
-    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-    this.stats.pixelRatio = Math.min(this.stats.pixelRatio || 1, this.maxPixelRatio);
-    this.applyPixelRatio(this.maxPixelRatio);
-    this.frame(false);
+    const zoom = this.camera.position.distanceTo(this.controls.target) / this.whole;
+    this.frame(false, zoom);
   }
 
   private applyPixelRatio(ratio: number): void {
@@ -424,8 +433,8 @@ export class Stage {
     return hi;
   }
 
-  /** Puts the whole run into the free part of the window. */
-  private frame(first: boolean): void {
+  /** Puts the whole run into the free part of the window, or as close as it was looked at. */
+  private frame(first: boolean, zoom = 1): void {
     const { top, right, bottom, left } = this.insets;
     const w = Math.max(80, this.width - left - right);
     const h = Math.max(80, this.height - top - bottom);
@@ -435,7 +444,7 @@ export class Stage {
     this.whole = this.distanceFor(direction, h / this.height, w / this.height);
     const { low, high } = this.outline(direction, this.whole);
     this.lift = (low + high) / 2;
-    direction.setLength(this.whole);
+    direction.setLength(this.whole * zoom);
     this.controls.target.copy(this.bounds.center);
     this.camera.position.copy(this.bounds.center).add(direction);
     this.controls.minDistance = this.bounds.radius * 0.5;
@@ -833,33 +842,16 @@ export class Stage {
     return data[(k * height + j) * width + i] / 255;
   }
 
-  /** Keeps the frame rate: fewer pixels as soon as the GPU or the display cannot keep up. */
   private adapt(delta: number): void {
-    const r = this.recent;
-    r.push(delta);
-    if (r.length < 90) return;
-    const sorted = [...r].sort((a, b) => a - b);
-    r.length = 0;
-    this.stats.interval = Math.max(1000 / 144, sorted[Math.floor(sorted.length * 0.2)]);
-    const missed = sorted.filter((d) => d > this.stats.interval * 1.5).length;
-    const gpu = this.stats.gpu;
-    const budget = Math.min(this.stats.interval, 1000 / 60) * 0.62;
-    if (gpu > budget || (gpu < 0 && missed > 12)) this.slowFrames++;
-    else this.slowFrames = 0;
-    if (gpu >= 0 && gpu < budget * 0.45) this.calmFrames++;
-    else this.calmFrames = 0;
-    const ratio = this.stats.pixelRatio;
-    if (this.slowFrames >= 2 && ratio > 0.8) {
-      this.applyPixelRatio(Math.max(0.8, ratio * 0.84));
-      this.slowFrames = 0;
-    } else if (this.calmFrames >= 4 && ratio < this.maxPixelRatio) {
-      this.applyPixelRatio(Math.min(this.maxPixelRatio, ratio * 1.12));
-      this.calmFrames = 0;
-    }
+    const { gpu, pixelRatio } = this.stats;
+    const ratio = this.pace.next(delta, gpu, pixelRatio, this.maxPixelRatio);
+    this.stats.interval = this.pace.interval;
+    if (ratio !== pixelRatio) this.applyPixelRatio(ratio);
   }
 
-  /** A small picture for the file. */
+  /** A small picture for the file, empty while the browser keeps the GPU to itself. */
   async snapshot(size = 512): Promise<Uint8Array> {
+    if (this.renderer.getContext().isContextLost()) return new Uint8Array();
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
@@ -873,6 +865,7 @@ export class Stage {
 
   /** The whole run from the front, without a background, filling a share of a picture. */
   still(width: number, height: number, share: number): HTMLCanvasElement {
+    if (this.renderer.getContext().isContextLost()) throw new Error('The GPU is not available.');
     const direction = FIRST_VIEW.clone().normalize();
     const distance = this.distanceFor(direction, share, (share * width) / height);
     const { low, high } = this.outline(direction, distance);

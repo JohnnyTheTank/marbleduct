@@ -6,7 +6,7 @@ import { SIZES, type SizeId, trackSpec } from './params.ts';
 import { park } from './parking.ts';
 import { planRun } from './planner.ts';
 import { checkPrint, type PrintCheck } from './printcheck.ts';
-import { normalizeSeed } from './rng.ts';
+import { MAX_WORD, normalizeSeed } from './rng.ts';
 import { buildSign, missingLetters } from './sign.ts';
 import { loadPhysics, type RunResult } from './sim.ts';
 import { type StressReport, stressTest, type TrialId } from './stress.ts';
@@ -68,7 +68,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
   };
   const [k] = await Promise.all([loadKernel(kernelUrl), loadPhysics()]);
   const seed = normalizeSeed(word) || 'marbleduct';
-  const text = [...word.trim().replace(/\s+/g, ' ')].slice(0, 40).join('');
+  const text = [...word.trim().replace(/\s+/g, ' ')].slice(0, MAX_WORD).join('');
   const track = trackSpec(marble);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const plan = planRun(seed, SIZES[size], track, attempt);

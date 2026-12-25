@@ -11,6 +11,8 @@ export interface OpenOptions {
   headless?: boolean;
   args?: string[];
   reducedMotion?: boolean;
+  /** A phone: fingers instead of a mouse. */
+  touch?: boolean;
   /** Runs before the page is opened, to get between it and the network. */
   prepare?: (page: Page) => Promise<void>;
 }
@@ -29,6 +31,8 @@ export async function openPage(options: OpenOptions = {}) {
     viewport: { width, height },
     deviceScaleFactor: scale,
     locale,
+    hasTouch: options.touch ?? false,
+    isMobile: options.touch ?? false,
     reducedMotion: options.reducedMotion ? 'reduce' : 'no-preference',
   });
   const page = await context.newPage();
