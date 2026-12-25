@@ -145,20 +145,25 @@ header::before {
   inset: -3.5rem 0 0;
   background: linear-gradient(transparent, var(--ground) 5rem);
   content: "";
-  opacity: 0.92;
+  opacity: 0;
   pointer-events: none;
+}
+
+.near main::before,
+.near header::before {
+  opacity: 0.92;
 }
 
 header::before {
   inset: 0 0 -1.5rem;
   background: linear-gradient(var(--ground) 30%, transparent);
-  opacity: 0.8;
 }
 
 /* The ride has the window to itself; everything comes back with the pointer or the focus. */
 #form,
 .take,
 header,
+header::before,
 main::before {
   transition: opacity 0.5s;
 }

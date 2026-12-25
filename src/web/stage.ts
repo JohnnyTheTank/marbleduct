@@ -105,7 +105,19 @@ export class Stage {
   private ballDims = [1, 1, 1];
   private ballDirty = false;
 
-  private bounds = { center: new Vector3(0, 0, 60), radius: 150, girth: 120, height: 120 };
+  private bounds = { center: new Vector3(0, 0, 60), radius: 150, height: 120 };
+  /** Distance from the axis and height of everything the run passes while it turns. */
+  private hull: [number, number][] = [
+    [120, 0],
+    [120, 120],
+  ];
+  /** Distance of the camera that shows the whole run. */
+  private whole = 400;
+  /** Shift of the picture, in halves of the window's height. */
+  private lift = 0;
+  private near = false;
+  /** Tells whether the run reaches behind the controls. */
+  onNear: ((near: boolean) => void) | null = null;
   private summary: RunSummary | null = null;
   private growing: 'up' | 'down' | null = null;
   private grown = 0;
@@ -323,7 +335,14 @@ export class Stage {
     this.bounds.center.set((run.min[0] + run.max[0]) / 2, (run.min[1] + run.max[1]) / 2, h / 2);
     this.bounds.radius = Math.hypot(w, d, h) / 2;
     this.bounds.height = h;
-    this.bounds.girth = Math.hypot(w, d) / 2;
+    const slabs = Array.from({ length: 9 }, () => 0);
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const slab = Math.max(0, Math.min(8, Math.round((mesh.positions[i + 2] / h) * 8)));
+      const x = mesh.positions[i] - this.bounds.center.x;
+      const y = mesh.positions[i + 1] - this.bounds.center.y;
+      slabs[slab] = Math.max(slabs[slab], Math.hypot(x, y));
+    }
+    this.hull = slabs.map((r, i) => [r, (h * i) / 8]);
     this.fitSun();
     const reach = this.bounds.radius * 2 + h * 2;
     this.ground.scale.set(1, 1, 1);
@@ -375,31 +394,61 @@ export class Stage {
     const { top, right, bottom, left } = this.insets;
     const w = Math.max(80, this.width - left - right);
     const h = Math.max(80, this.height - top - bottom);
-    const half = Math.tan((ORBIT_FOV * Math.PI) / 360);
-    // The run turns, so it takes the room of a cylinder.
-    const { height: tall, girth } = this.bounds;
-    const e = 0.55;
-    const up = (tall * Math.cos(e)) / 2 + girth * Math.sin(e) * 0.9;
-    const fit =
-      Math.max(up / half / (h / this.height), girth / half / (w / this.height)) + girth * 0.5;
     const direction = new Vector3().subVectors(this.camera.position, this.controls.target);
     if (first || direction.lengthSq() < 1) direction.set(-0.42, -1, 0.66);
-    direction.setLength(fit);
+    direction.normalize();
+    // The nearest camera that keeps the turning run inside; the closer, the larger the picture.
+    let lo = 50;
+    let hi = 4000;
+    for (let i = 0; i < 30; i++) {
+      const d = (lo + hi) / 2;
+      const { low, high, side } = this.outline(direction, d);
+      const fits = high - low < (2 * h) / this.height && side < w / this.height;
+      if (fits) hi = d;
+      else lo = d;
+    }
+    const { low, high } = this.outline(direction, hi);
+    this.lift = (low + high) / 2;
+    this.whole = hi;
+    direction.setLength(hi);
     this.controls.target.copy(this.bounds.center);
     this.camera.position.copy(this.bounds.center).add(direction);
     this.controls.minDistance = this.bounds.radius * 0.5;
-    this.controls.maxDistance = fit * 2;
+    this.controls.maxDistance = this.whole * 2;
     for (const c of [this.camera, this.view]) {
       c.aspect = this.width / this.height;
       c.updateProjectionMatrix();
     }
   }
 
+  /** Extent of the turning run in the picture, in halves of the window's height. */
+  private outline(direction: Vector3, distance: number) {
+    const half = Math.tan((ORBIT_FOV * Math.PI) / 360);
+    const sin = direction.z;
+    const cos = Math.hypot(direction.x, direction.y);
+    let low = Number.POSITIVE_INFINITY;
+    let high = Number.NEGATIVE_INFINITY;
+    let side = 0;
+    for (const [r, z] of this.hull) {
+      const up = z - this.bounds.center.z;
+      for (let i = 0; i <= 12; i++) {
+        const angle = (i / 12) * Math.PI;
+        const towards = r * Math.cos(angle);
+        const depth = Math.max(1, distance - towards * cos - up * sin) * half;
+        const y = (up * cos - towards * sin) / depth;
+        low = Math.min(low, y);
+        high = Math.max(high, y);
+        side = Math.max(side, (r * Math.sin(angle)) / depth);
+      }
+    }
+    return { low, high, side };
+  }
+
   private offsetView(blend: number): void {
     const { top, right, bottom, left } = this.insets;
     const k = 1 - blend;
     const dx = ((right - left) / 2) * k;
-    const dy = ((bottom - top) / 2) * k;
+    const dy = ((bottom - top) / 2 - (this.lift * this.height) / 2) * k;
     this.view.setViewOffset(this.width, this.height, dx, dy, this.width, this.height);
   }
 
@@ -470,6 +519,14 @@ export class Stage {
     this.stats.gpu = this.timer.read();
     this.stats.cpu = performance.now() - began;
     this.adapt(delta);
+    const near =
+      this.rideBlend > 0 ||
+      this.camera.position.distanceTo(this.controls.target) < this.whole * 0.96 ||
+      this.controls.target.distanceTo(this.bounds.center) > 1;
+    if (near !== this.near) {
+      this.near = near;
+      this.onNear?.(near);
+    }
     this.onFrame?.(this.stats);
   }
 

@@ -9,13 +9,7 @@
 import { clamp, cos, dist, lerp, PI, sin, TAU } from './dmath.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import type { TrackSpec } from './params.ts';
-import {
-  FINISH_WALL,
-  funnelSurface,
-  HOPPER_FLARE,
-  HOPPER_HEIGHT,
-  HOPPER_RADIUS,
-} from './planner.ts';
+import { FINISH_WALL, funnelSurface } from './planner.ts';
 import type { FunnelInfo, HelixInfo, Piece, Plan, Sample } from './types.ts';
 
 type V2 = [number, number];
@@ -572,9 +566,10 @@ function funnel(
   outline.push([outer, bowl + outer], [outer, rim], [0, rim]);
   add(lathe(k, outline, f.cx, f.cy, 72));
 
-  const inside: V2[] = [...roundEnd(t.rc, f.exitZ), [f.hole, f.exitZ + 1.2]];
-  for (const d of [0, 1.5, 4, 9])
-    inside.push([f.hole + d + (d === 0 ? 0.01 : 0), surface(f.hole + d)]);
+  // A throat that opens evenly by half a marble's radius. With a sharp edge, or with a wider throat,
+  // marbles that arrive together hold each other; see scripts/funnel.ts.
+  const inside: V2[] = [...roundEnd(t.rc, f.exitZ), [f.hole, f.exitZ + 0.01]];
+  for (const d of [t.ball / 2, 9]) inside.push([f.hole + d, surface(f.hole + d)]);
   // Up past the walls of the arriving channel, which reach into the bowl.
   inside.push([f.r, surface(f.r)], [f.r, rim + 9], [0, rim + 9]);
   cut(lathe(k, inside, f.cx, f.cy, 72));
@@ -588,10 +583,11 @@ function start(
   t: TrackSpec,
 ): void {
   const { x, y, z, hopper } = plan.start;
-  const top = z + HOPPER_HEIGHT;
-  const outer = HOPPER_RADIUS + 1.8;
+  const { radius, height, flare: rise } = t.hopper;
+  const top = z + height;
+  const outer = radius + 1.8;
   const brim = top - 5;
-  const flare = brim - HOPPER_FLARE;
+  const flare = brim - rise;
   const tip = flare - t.ro;
   add(
     lathe(
@@ -616,8 +612,8 @@ function start(
   const slope = top - 3;
   const mouth = t.rc + 1.2;
   cut(cone(k, [x, y, z, t.rc], [x, y, z + 3, mouth]));
-  cut(cone(k, [x, y, z + 3, mouth], [hopper.x, hopper.y, slope, HOPPER_RADIUS]));
-  cut(disc(k, hopper.x, hopper.y, slope - 0.05, top + 1, HOPPER_RADIUS));
+  cut(cone(k, [x, y, z + 3, mouth], [hopper.x, hopper.y, slope, radius]));
+  cut(disc(k, hopper.x, hopper.y, slope - 0.05, top + 1, radius));
 }
 
 function disc(

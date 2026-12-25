@@ -8,9 +8,10 @@ const jobs = Array.from({ length: count }, (_, i) =>
   (plain[1] ?? 's,m,l').split(',').map((size) => ({ seed: `seed ${i}`, size })),
 ).flat();
 const total = jobs.length;
+const workers = Number(process.argv.find((a) => a.startsWith('--workers='))?.slice(10) ?? 8);
 const results: any[] = [];
 await new Promise<void>((resolve) => {
-  for (let w = 0; w < Math.min(availableParallelism() - 2, 8); w++) {
+  for (let w = 0; w < Math.min(availableParallelism() - 2, workers); w++) {
     const worker = new Worker(new URL('./crowd-worker.ts', import.meta.url), {
       execArgv: ['--import', 'tsx'],
     });
@@ -24,7 +25,10 @@ await new Promise<void>((resolve) => {
       next();
       if (results.length === total) resolve();
     });
-    worker.on('error', console.error);
+    worker.on('error', (error) => {
+      console.error(error);
+      process.exit(1);
+    });
     next();
   }
 });

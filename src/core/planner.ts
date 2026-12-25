@@ -15,11 +15,6 @@ export const NAMEPLATE_DEPTH = 15;
 export const FINISH_RADIUS = 24;
 /** Height of the finish bowl's wall. */
 export const FINISH_WALL = 14;
-export const HOPPER_RADIUS = 20;
-/** Height over which the hopper's underside leans out from the shaft, see `start` in geometry.ts. */
-export const HOPPER_FLARE = 22;
-/** Room above the centre line of the first piece: hopper plus rim. */
-export const HOPPER_HEIGHT = 20;
 const STEP = 2.5;
 const BUDGET = 700;
 /** Longest stretch of a wall that may lose its footing to a tunnel below. */
@@ -158,7 +153,7 @@ class Climb {
     this.half = size.footprint / 2 - track.ro - 1;
     this.yMin = -size.footprint / 2 + NAMEPLATE_DEPTH + track.ro + 1;
     this.yMax = this.half;
-    this.top = size.height - HOPPER_HEIGHT - 3;
+    this.top = size.height - track.hopper.height - 3;
   }
 
   run(): Plan | null {
@@ -333,13 +328,13 @@ class Climb {
 
   /** The hopper leans away from the track that leaves it. */
   private hopper(state: State): { x: number; y: number } {
-    const lean = HOPPER_RADIUS - this.t.rc;
+    const lean = this.t.hopper.radius - this.t.rc;
     return { x: state.x + cos(state.h) * lean, y: state.y + sin(state.h) * lean };
   }
 
   private startFits(state: State): boolean {
     const { t } = this;
-    const reach = HOPPER_RADIUS + 2;
+    const reach = t.hopper.radius + 2;
     const edge = this.size.footprint / 2;
     if (state.last === 'funnel') return false;
     const bowl = this.hopper(state);
@@ -360,7 +355,7 @@ class Climb {
         const x = state.x + (bowl.x - state.x) * f;
         const y = state.y + (bowl.y - state.y) * f;
         if (dist(x, y, q.x, q.y) < t.rc + t.ro + (lean - t.wall) * f)
-          return q.z + q.head > state.z - t.clear + HOPPER_FLARE * f;
+          return q.z + q.head > state.z - t.clear + t.hopper.flare * f;
       }
       return false;
     });

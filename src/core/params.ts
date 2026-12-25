@@ -37,6 +37,12 @@ export interface TrackSpec {
   low: number;
   /** Radius of the round pillars under starts and funnels. */
   pillar: number;
+  /**
+   * The hopper's inner radius, its height above the first centre line, and the height over which
+   * its underside leans out from the shaft at 45 degrees. Wide and flat jams least: between steep
+   * walls, two marbles that fall in side by side hold each other. See scripts/hopper.ts.
+   */
+  hopper: { radius: number; height: number; flare: number };
 }
 
 const SQRT2 = Math.SQRT2;
@@ -47,6 +53,7 @@ export function trackSpec(marbleDiameter = 16): TrackSpec {
   const wall = 1.8;
   const ro = rc + wall;
   const curtain = 2.4;
+  const radius = ball * 2.875;
   return {
     ball,
     rc,
@@ -58,5 +65,6 @@ export function trackSpec(marbleDiameter = 16): TrackSpec {
     clear: rc * SQRT2 + ro + 1.2,
     low: rc + 3.4,
     pillar: 5,
+    hopper: { radius, height: ball * 2.25, flare: 2 * (radius - rc) },
   };
 }

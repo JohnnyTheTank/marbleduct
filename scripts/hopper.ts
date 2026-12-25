@@ -1,10 +1,9 @@
-/** Test bench for the hopper alone: npx tsx scripts/hopper.ts [trials]. Drops handfuls, counts jams. */
+/** Test bench for the hopper alone, counts jams: [MARBLE=16] [COUNTS=2,3] npx tsx scripts/hopper.ts [trials] */
 import { writeFileSync } from 'node:fs';
 import { Crowd } from '../src/core/crowd.ts';
 import { buildRun, describe } from '../src/core/geometry.ts';
 import { loadKernel } from '../src/core/kernel.ts';
 import { SIZES, trackSpec } from '../src/core/params.ts';
-import { HOPPER_RADIUS } from '../src/core/planner.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
 import { createRng } from '../src/core/rng.ts';
 import { loadPhysics } from '../src/core/sim.ts';
@@ -32,7 +31,7 @@ const plan: Plan = {
   size: SIZES.m,
   track,
   pieces: [{ kind: 'straight', chunks: [line] }],
-  start: { x: -30, y: 0, z: 40, hopper: { x: -30 - (HOPPER_RADIUS - track.rc), y: 0 } },
+  start: { x: -30, y: 0, z: 40, hopper: { x: -30 - (track.hopper.radius - track.rc), y: 0 } },
   finish: { x: 200, y: 0, r: 24 },
   length: 90,
   drop: 5,
@@ -54,7 +53,8 @@ if (process.env.OUT)
     JSON.stringify({ p: [...solid.mesh.positions], i: [...solid.mesh.indices] }),
   );
 const rng = createRng('hopper');
-for (const count of [1, 2, 3, 5, 8]) {
+// Marbles fall in pairs of the same height, side by side: the worst way to pour them in.
+for (const count of (process.env.COUNTS ?? '1,2,3,5').split(',').map(Number)) {
   let jams = 0;
   let lost = 0;
   let time = 0;
@@ -64,31 +64,29 @@ for (const count of [1, 2, 3, 5, 8]) {
       start: plan.start,
       finish: plan.finish,
     });
-    for (let i = 0; i < count; i++) {
+    const side = track.ball + 0.3;
+    for (let i = 0; i < count; i += 2) {
       const a = rng.range(0, 6.283);
-      const r = rng.range(0, 11);
-      crowd.drop(Math.cos(a) * r, Math.sin(a) * r, 26 + 17 * i);
+      const height = track.hopper.height + 9 + 9 * i;
+      const [x, y] = [Math.cos(a) * side, Math.sin(a) * side];
+      crowd.drop(x, y, height);
+      if (i + 1 < count) crowd.drop(-x, -y, height);
     }
-    let through = 0;
-    let fell = 0;
+    let over = 0;
     let t = 0;
-    while (t < 12) {
+    while (t < 10) {
       crowd.advance(30);
       t += 0.05;
       for (const m of [...crowd.marbles]) {
-        if (m.x > 45 && m.z > 25) {
-          through++;
-          crowd.remove(m);
-        } else if (m.z < 14) {
-          fell++;
-          crowd.remove(m);
-        }
+        const out = m.z < 26;
+        if (out) over++;
+        if (out || (m.x > 40 && m.z > 25)) crowd.remove(m);
       }
-      if (crowd.marbles.length === 0 || crowd.marbles.every((m) => m.still > 1.5)) break;
+      if (crowd.marbles.length === 0 || crowd.marbles.every((m) => m.still > 1)) break;
     }
     if (crowd.marbles.length > 0) jams++;
     else time += t;
-    lost += fell;
+    lost += over;
     crowd.free();
   }
   console.log(

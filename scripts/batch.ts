@@ -16,10 +16,11 @@ const jobs = Array.from({ length: count }, (_, i) =>
   sizes.map((size) => ({ seed: `seed ${from + i}`, size })),
 ).flat();
 const total = jobs.length;
+const workers = Number(process.argv.find((a) => a.startsWith('--workers='))?.slice(10) ?? 8);
 const results: any[] = [];
 const t0 = performance.now();
 await new Promise<void>((resolve) => {
-  for (let w = 0; w < Math.min(availableParallelism() - 2, 8); w++) {
+  for (let w = 0; w < Math.min(availableParallelism() - 2, workers); w++) {
     const worker = new Worker(new URL('./batch-worker.ts', import.meta.url), {
       execArgv: ['--import', 'tsx'],
     });
@@ -33,7 +34,10 @@ await new Promise<void>((resolve) => {
       next();
       if (results.length === total) resolve();
     });
-    worker.on('error', (e) => console.error(e));
+    worker.on('error', (error) => {
+      console.error(error);
+      process.exit(1);
+    });
     next();
   }
 });

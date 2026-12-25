@@ -215,6 +215,7 @@ ride.addEventListener('click', () => {
   document.body.classList.add('riding');
   drop();
 });
+stage.onNear = (near) => document.body.classList.toggle('near', near);
 stage.onRideEnd = () => {
   ride.setAttribute('aria-pressed', 'false');
   document.body.classList.remove('riding');
@@ -297,7 +298,7 @@ function layout(): void {
   const main = document.querySelector('main') as HTMLElement;
   const wide = window.innerWidth > 1080;
   const top = header.offsetHeight * 0.7;
-  const bottom = main.offsetHeight * (wide ? 0.74 : 0.97);
+  const bottom = main.offsetHeight * (wide ? 0.86 : 1.02);
   stage.resize(window.innerWidth, window.innerHeight, { top, bottom, left: 0, right: 0 });
   document.documentElement.style.setProperty('--top', `${top}px`);
   document.documentElement.style.setProperty('--bottom', `${bottom}px`);
