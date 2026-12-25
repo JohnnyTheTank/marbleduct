@@ -7,7 +7,7 @@
  * below it reach the bed? Dead ends are undone step by step.
  */
 import { arc, downhill, line, type P } from './curves.ts';
-import { clamp, cos, dist, PI, sin, smooth, TAU } from './dmath.ts';
+import { clamp, cos, dist, PI, sin, smooth, square, TAU } from './dmath.ts';
 import { flipperSpec, switchLanes } from './flipper.ts';
 import type { SizeSpec, TrackSpec } from './params.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -583,7 +583,7 @@ class Climb {
       y0 = Math.min(y0, p.y);
       y1 = Math.max(y1, p.y);
     }
-    const spread = ((x1 - x0) * (y1 - y0)) / (2 * this.half) ** 2;
+    const spread = ((x1 - x0) * (y1 - y0)) / square(2 * this.half);
     const special =
       (kinds.has('helix') ? 1 : 0) +
       (kinds.has('funnel') ? 1.2 : 0) +

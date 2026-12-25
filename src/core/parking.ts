@@ -1,4 +1,5 @@
 /** Finds a free spot on the bed for a loose part, so that everything prints on one plate. */
+import { dist } from './dmath.ts';
 import type { MeshData } from './geometry.ts';
 
 const CELL = 2;
@@ -30,7 +31,7 @@ export function park(run: MeshData, footprint: number, size: number): [number, n
     const longest = Math.max(
       Math.sqrt(ux * ux + uy * uy),
       Math.sqrt(vx * vx + vy * vy),
-      Math.sqrt((ux - vx) ** 2 + (uy - vy) ** 2),
+      dist(ux, uy, vx, vy),
     );
     const steps = Math.max(1, Math.ceil(longest / (CELL * 0.7)));
     for (let u = 0; u <= steps; u++)

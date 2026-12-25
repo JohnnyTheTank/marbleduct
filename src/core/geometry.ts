@@ -148,12 +148,13 @@ export function archPolygon(width: number, height: number): V2[] {
   const half = width / 2;
   const rise = clamp(height * 0.62, half, width * 1.05);
   const spring = height - rise;
-  const power = clamp(rise / half, 1, 2.1);
+  // Between a straight line and a parabola, so that the two sides meet at 45 degrees or steeper.
+  const bend = clamp(rise / half, 1, 2) - 1;
   const right: V2[] = [];
   const n = 5;
   for (let i = 0; i < n; i++) {
     const t = i / n;
-    right.push([half * (1 - t ** power), spring + rise * t]);
+    right.push([half * (1 - t * (1 - bend + bend * t)), spring + rise * t]);
   }
   const left = right.map(([x, y]): V2 => [-x, y]).reverse();
   return [[-half, 0], [half, 0], ...right, [0, height], ...left];

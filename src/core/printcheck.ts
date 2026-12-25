@@ -1,3 +1,4 @@
+import { PI, sin } from './dmath.ts';
 import type { MeshData } from './geometry.ts';
 
 export interface Floating {
@@ -21,7 +22,7 @@ export interface PrintCheck {
 export function checkPrint(mesh: MeshData, maxAngle = 50): PrintCheck {
   const { positions: v, indices } = mesh;
   // The angle is measured from the vertical: 45 is a gable, 90 a flat ceiling.
-  const limit = -Math.sin((maxAngle * Math.PI) / 180);
+  const limit = -sin((maxAngle * PI) / 180);
   const bed = 0.05;
   const flat: number[] = [];
   const area: number[] = [];

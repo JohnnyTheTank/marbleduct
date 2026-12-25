@@ -9,7 +9,7 @@
  * pushes harder than the one behind it pushes back. `scripts/switch-train.ts` measures it.
  */
 import { arc, chain, line, type P } from './curves.ts';
-import { acos, atan2, clamp, cos, dist, PI, sin } from './dmath.ts';
+import { acos, atan2, clamp, cos, dist, PI, sin, square } from './dmath.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import type { TrackSpec } from './params.ts';
 import type { SwitchInfo } from './types.ts';
@@ -60,7 +60,7 @@ export function flipperSpec(t: TrackSpec): FlipperSpec {
   const hub = 3.6 - 2.4 * Math.max(0, 1 - f);
   // Distance between pin and centre line where the marble passes the hub.
   const pass = t.ball + hub + f;
-  const setback = Math.sqrt((r + pass) ** 2 - r ** 2);
+  const setback = Math.sqrt(square(r + pass) - square(r));
   const tongue = 14.3 * f;
   // The track is higher at the tongue than it is beside the pin.
   const rise = lift(t, setback - tongue) - lift(t, r * atan2(setback, r));

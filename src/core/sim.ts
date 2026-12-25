@@ -5,6 +5,7 @@
  * what the printer makes. Rapier works in centimetres here, everything outside in millimetres.
  */
 import type { RevoluteImpulseJoint, RigidBody, World } from '@dimforge/rapier3d-compat';
+import { cos, sin, square } from './dmath.ts';
 import { flipperOutlines, flipperSpec, undersides } from './flipper.ts';
 import type { MeshData } from './geometry.ts';
 import type { TrackSpec } from './params.ts';
@@ -70,7 +71,7 @@ export class MarbleWorld {
   addFlipper(at: SwitchInfo, track: TrackSpec, side: 1 | -1 = 1): void {
     const f = flipperSpec(track);
     const place = { x: at.x * CM, y: at.y * CM, z: at.z * CM };
-    const turn = (a: number) => ({ x: 0, y: 0, z: Math.sin(a / 2), w: Math.cos(a / 2) });
+    const turn = (a: number) => ({ x: 0, y: 0, z: sin(a / 2), w: cos(a / 2) });
     const base = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed()
         .setTranslation(place.x, place.y, place.z)
@@ -287,7 +288,7 @@ class Follower {
     this.z = z;
     const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) / CM;
     this.topSpeed = Math.max(this.topSpeed, speed);
-    if ((x - finish.x) ** 2 + (y - finish.y) ** 2 < finish.r ** 2 && z < 26) {
+    if (square(x - finish.x) + square(y - finish.y) < square(finish.r) && z < 26) {
       this.outcome = 'finished';
       return;
     }
@@ -296,14 +297,14 @@ class Follower {
     const { near } = this;
     for (let j = Math.max(0, near - 12); j < Math.min(samples.length, near + 40); j++) {
       const q = samples[j];
-      const d = (q.x - x) ** 2 + (q.y - y) ** 2 + (q.z - z) ** 2;
+      const d = square(q.x - x) + square(q.y - y) + square(q.z - z);
       if (d < best) {
         best = d;
         this.near = j;
       }
     }
     this.still = speed < 6 ? this.still + 1 : 0;
-    if (best > 75 ** 2 || z < this.marble.radius + 0.6) this.outcome = 'escaped';
+    if (best > square(75) || z < this.marble.radius + 0.6) this.outcome = 'escaped';
     else if (this.still > 90) this.outcome = 'stuck';
   }
 }
