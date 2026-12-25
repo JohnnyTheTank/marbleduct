@@ -171,7 +171,33 @@ to the finish, joints included.
 arches by themselves, how a run comes apart without a screw, what it took to stop the switch from jamming, and why
 the ride along does not make you seasick.
 
-BATCH_SECTION
+## Tested on 600 runs
+
+200 words in three sizes, each planned, built, taken apart into three colours and rolled through. All 600 ended in a
+run that passed every check, and in every one of them the parts fit together. For 573 the first plan was good enough. The
+others were thrown away and planned again, at most twice: two times out of three because a part would have started in
+mid-air, otherwise because a marble got lost.
+
+| Median | Track  | Rolling time | Volume  | With a switch | Parts | Time to grow |
+| ------ | ------ | ------------ | ------- | ------------- | ----- | ------------ |
+| Small  | 0.50 m | 2.5 s        | 157 cm³ | none          | 5     | 2.7 s        |
+| Medium | 0.75 m | 4.1 s        | 255 cm³ | 119 of 200    | 6     | 4.3 s        |
+| Large  | 1.08 m | 5.4 s        | 377 cm³ | 200 of 200    | 7     | 5.5 s        |
+
+The time to grow was taken on the page, on a Mac with eight cores, with seven words per size.
+
+Several marbles at once, on 90 runs of all sizes:
+
+|                                | Runs without a jam | Marbles that arrived |
+| ------------------------------ | ------------------ | -------------------- |
+| Two at once                    | 87 of 90           | 174 of 180           |
+| Two dozen, one after the other | 85 of 90           | 2077 of 2160         |
+| Five poured in at once         | 49 of 90           | 309 of 450           |
+
+A handful poured in at once wedges in the hopper of almost every other run. The outlet is only 1.3 marbles wide, and
+none of the hopper shapes on the test bench got rid of it. On the page a small tap frees them. On your desk that is
+your finger.
+
 ## Prior art
 
 - [Marble Fountain](https://github.com/Will-Morr/MarbleFountain) by Will Morrison grows large, dense sculptures

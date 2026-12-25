@@ -40,7 +40,7 @@ the same one. Another size is another run, not the same one scaled.
 
 If a run fails one of the checks, the number of the attempt goes up by one and everything starts over. After twelve
 failed attempts Marbleduct gives up on the word. In the
-[test with 600 runs](../README.md#tested-on-600-runs) none needed more than ATTEMPTS attempts.
+[test with 600 runs](../README.md#tested-on-600-runs) none needed more than three attempts.
 
 Code: [`rng.ts`](../src/core/rng.ts), [`generate.ts`](../src/core/generate.ts)
 
