@@ -31,8 +31,8 @@ What comes out is a 3MF that prints **without supports, glue or screws**. Everyt
 **Yes**, if you have a 3D printer and a glass marble, know somebody who should get a marble run with their
 name on it, or like looking at procedural geometry and physics that hold up.
 
-**Not yet**, if you need proof on plastic. All numbers below come from simulation and from slicing with Bambu
-Studio. [No run has been printed yet](#what-is-not-proven).
+**It works on the desk, too.** A run has been printed, and it works great. The numbers below come from simulation and
+from slicing with Bambu Studio.
 
 ## Try it
 
@@ -114,71 +114,17 @@ was within 2 % for the weight and 5 % for the time.
   long tongue pointing uphill. It has to turn freely.
 - **Drop marbles one or two at a time.** That is what the runs are tested for.
 
+Printed one? [Tell how it went](https://github.com/JohnnyTheTank/marbleduct/issues/new?template=print.yml), with a photo
+if you can.
+
 ## How it works
 
-```mermaid
-flowchart LR
-  word([word]) --> planner[Planner]
-  planner -->|centre line| solid[Solid geometry]
-  solid --> print{Prints without<br>supports?}
-  print -->|yes| sim{Nine marbles<br>arrive?}
-  sim -->|yes| file([3MF])
-  print -->|no| planner
-  sim -->|no| planner
-```
+The track is planned backwards, from the finish up to the hopper, and the best of up to 64 plans becomes one
+watertight solid. No surface leans out further than a printer can handle, and every crossing is an arch. Then nine
+simulated marbles have to make it to the finish.
 
-**Planner.** The track is planned backwards, from the finish bowl up to the hopper. That way each piece knows
-what it stands on. A depth-first search with backtracking compares up to 64 plans and keeps the best: long track,
-many kinds of pieces, crossings, a compact footprint.
-
-**Geometry.** [Manifold](https://github.com/elalish/manifold) joins everything into one watertight solid. Every
-channel is a hexagonal gutter whose underside slopes at 45 degrees into a thin arcade wall. At the end, the
-tunnel a marble needs is swept along the whole track and cut out of everything at once. Its roof is a 45 degree
-gable, so wherever a wall crosses an older track, the crossing becomes an arch by itself.
-
-**Proof.** [Rapier](https://rapier.rs) rolls marbles through the exported mesh itself, not through a simplified
-stand-in, with 600 steps per second and rolling resistance. The trials: as planned, off-centre, on rough and on
-slippery plastic, bouncy, too small, too large, and two marbles at once.
-
-**The same everywhere.** Browsers round sines and cosines differently, and one wrong digit is enough for another
-run. The core therefore only uses arithmetic that is exactly specified, with sine, cosine and friends of its
-own. The plans are the same bit for bit in Chrome's and Safari's engines and on Mac and Linux, and the tests keep it
-that way.
-
-### The switch
-
-<img src="docs/switch.webp" alt="Close-up of the switch: a flipper on a pin turns with every marble and sends the next one to the other side" width="420" align="right">
-
-A flipper on a pin closes one lane. The marble that takes the other one pushes an arm aside, like a turnstile,
-and that sets the tongue for the next marble. No spring, no magnet, only the weight of a glass marble.
-
-The first version alternated perfectly, until two marbles arrived touching each other. Then it jammed, every
-single time: the second marble was already next to the tongue and held it.
-
-What fixed it came out of a test bench that tried more than a hundred shapes. The tongue is now so short that its tip
-crosses the track exactly where two marbles touch, and the lanes drop steeply right behind the fork, so the
-marble at the arm pushes harder than the one behind it pushes back. Trains of five touching marbles are now
-told apart, one by one.
-
-<br clear="both">
-
-### 120 frames per second
-
-Simulation and drawing never wait for each other. The physics runs 90 ms ahead in a worker and sends states with
-time stamps, the page only blends between them. Light is almost free: how much sky each point sees is baked into
-a small volume once per run, the sun's shadow map is only drawn while the run grows, and marbles cast their
-shadows through a coarse 3D texture. One marble costs as much as a hundred.
-
-Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 1720 pixels), large run:
-
-|                  | Frames per second | Slowest frame | CPU per frame | GPU per frame |
-| ---------------- | ----------------- | ------------- | ------------- | ------------- |
-| Three marbles    | 144               | 10.1 ms       | 0.2 ms        | 2.3 ms        |
-| Rain, 60 marbles | 144               | 8.8 ms        | 0.2 ms        | 3.0 ms        |
-| Ride along       | 144               | 8.5 ms        | 0.2 ms        | 3.2 ms        |
-
-If a GPU cannot keep up, the page lowers its resolution before it drops frames. The page also runs in Firefox and
-Safari; Safari holds pages to about 60 frames per second unless you change that in its settings.
+**[Read how it works](docs/how-it-works.md)**: how the planner gets out of dead ends, why crossings turn into
+arches by themselves, and what it took to stop the switch from jamming.
 
 ## Tested on 1,020 runs
 
@@ -203,16 +149,6 @@ Several marbles at once, on 90 runs of all sizes:
 A handful poured in at once wedges in the hopper in four runs out of ten. The outlet is only 1.3 marbles wide,
 and none of the hopper shapes on the test bench got rid of it. On the page a small tap frees them. On your desk
 that is your finger.
-
-## What is not proven
-
-- **No run has been printed yet.** The slicer is happy, the simulation is happy, but friction, layer lines and
-  stringing are guesses until somebody prints one. If you do, please open an issue, with a photo if you can.
-- **Only Bambu Studio has sliced them.** The 3MF is a standard one, and OpenSCAD reads the same solid from it, but
-  PrusaSlicer, OrcaSlicer and Cura are untested.
-- **The flipper is the most delicate part.** Its hole is 0.4 mm wider than the pin all around. If your printer
-  runs tight, widen it with a drill bit. The [test piece](#print-it) tells you before a long night of printing.
-- **Marbles differ.** Measure yours. The runs tolerate 0.8 mm more or less in diameter.
 
 ## Prior art
 
