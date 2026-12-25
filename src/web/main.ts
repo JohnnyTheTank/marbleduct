@@ -264,8 +264,10 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || about.open) return;
   const target = event.target as HTMLElement;
   if (event.key === 'Escape' && stage.isRiding) stage.endRide();
-  if (target.closest('input, select, button')) return;
+  if (target.closest('input, select')) return;
   if (event.key === ' ') {
+    // On a button, the space bar presses it.
+    if (target.closest('button')) return;
     event.preventDefault();
     drop();
   } else if (event.key.length === 1) {
@@ -304,15 +306,21 @@ about.addEventListener('click', (event) => {
   if (event.target === about) about.close();
 });
 
+/** Same as in the styles: the controls stand beside the run instead of below it. */
+const sideways = matchMedia('(max-height: 560px) and (min-width: 600px)');
+
 function layout(): void {
   const header = document.querySelector('header') as HTMLElement;
   const main = document.querySelector('main') as HTMLElement;
   const wide = window.innerWidth > 1080;
   const top = header.offsetHeight * 0.7;
-  const bottom = main.offsetHeight * (wide ? 0.86 : 1.02);
-  stage.resize(window.innerWidth, window.innerHeight, { top, bottom, left: 0, right: 0 });
+  const beside = sideways.matches;
+  const right = beside ? main.offsetWidth : 0;
+  const bottom = beside ? 0 : main.offsetHeight * (wide ? 0.86 : 1.02);
+  stage.resize(window.innerWidth, window.innerHeight, { top, bottom, left: 0, right });
   document.documentElement.style.setProperty('--top', `${top}px`);
   document.documentElement.style.setProperty('--bottom', `${bottom}px`);
+  document.documentElement.style.setProperty('--right', `${right}px`);
   poster.fit();
 }
 window.addEventListener('resize', layout);

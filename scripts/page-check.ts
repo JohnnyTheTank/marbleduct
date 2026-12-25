@@ -1,0 +1,135 @@
+/**
+ * Uses the built page like a visitor would: npx tsx scripts/page-check.ts
+ * Types, plays, downloads, changes language and size, and does it all with the keyboard.
+ */
+import { readFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
+import type { Page } from 'playwright-core';
+import { openPage, playable } from './browser.ts';
+
+let failed = 0;
+const check = (what: string, ok: boolean, more: unknown = '') => {
+  if (!ok) failed++;
+  console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : more);
+};
+const status = (page: Page) => page.locator('#status').textContent();
+const objects = async (page: Page, press: () => Promise<void>) => {
+  const [download] = await Promise.all([page.waitForEvent('download'), press()]);
+  const files = unzipSync(readFileSync(await download.path()));
+  const model = strFromU8(files['3D/3dmodel.model']);
+  return {
+    name: download.suggestedFilename(),
+    items: model.match(/<item /g)?.length ?? 0,
+    thumbnail: Object.keys(files).some((f) => f.endsWith('.png')),
+  };
+};
+
+async function desktop() {
+  const { page, problems, close } = await openPage({ hash: '#w=marbleduct&s=l' });
+  await playable(page);
+  check('says what it built', /All 9 test marbles arrived/.test((await status(page)) ?? ''));
+  const run = await objects(page, () => page.click('#download'));
+  check('saves the run', run.name === 'marbleduct-marbleduct-l.3mf' && run.thumbnail, run);
+  check('with a loose flipper', run.items === 2, run);
+  check('tells where the flipper goes', /flipper/.test((await status(page)) ?? ''));
+
+  await page.click('#about-open');
+  await page.screenshot({ path: 'out/check-about.png' });
+  await page.locator('#test-piece').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'out/check-about-end.png' });
+  const piece = await objects(page, () => page.click('#test-piece'));
+  check('saves the test piece', piece.name === 'marbleduct-test-piece-16mm.3mf', piece);
+  check('closes the dialog', !(await page.locator('#about').evaluate((d: any) => d.open)));
+
+  await page.click('#language');
+  check('speaks German', (await page.locator('#rain').textContent()) === 'Murmelregen');
+  await page.click('#language');
+
+  await page.click('#rain');
+  await page.keyboard.type('Trevi');
+  await page.waitForFunction(() => location.hash.includes('w=Trevi'));
+  await playable(page);
+  check('starts a new word by typing', (await page.inputValue('#input')) === 'Trevi');
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
+async function keyboard() {
+  const { page, problems, close } = await openPage({ hash: '#w=keys&s=s' });
+  await playable(page);
+  const seen: string[] = [];
+  for (let i = 0; i < 14; i++) {
+    await page.keyboard.press('Tab');
+    const at = await page.evaluate(() => {
+      const e = document.activeElement as HTMLElement;
+      const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(e);
+      const ring = getComputedStyle(e.closest('label') ?? e);
+      const visible =
+        (outlineStyle !== 'none' && outlineWidth !== '0px') ||
+        (ring.outlineStyle !== 'none' && ring.outlineWidth !== '0px') ||
+        boxShadow !== 'none' ||
+        !!e.nextElementSibling?.matches('span');
+      return { id: e.id || (e as HTMLInputElement).name || e.tagName, visible };
+    });
+    seen.push(at.id);
+    if (at.id !== 'BODY') check(`focus is visible on ${at.id}`, at.visible);
+  }
+  for (const id of ['about-open', 'sound', 'language', 'input', 'rain', 'drop', 'ride', 'download'])
+    check(`${id} is reachable with Tab`, seen.includes(id), seen);
+  await page.focus('#about-open');
+  await page.keyboard.press('Enter');
+  check('dialog opens', await page.locator('#about').evaluate((d: any) => d.open));
+  await page.keyboard.press('Escape');
+  check('dialog closes', !(await page.locator('#about').evaluate((d: any) => d.open)));
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
+async function phone(width: number, height: number, locale = 'en-US') {
+  const { page, problems, close } = await openPage({
+    hash: '#w=Pont+du+Gard&s=s',
+    width,
+    height,
+    scale: 3,
+    locale,
+    reducedMotion: true,
+  });
+  await playable(page);
+  await page.waitForTimeout(1500);
+  const name = `${width}x${height}-${locale.slice(0, 2)}`;
+  await page.screenshot({ path: `out/check-${name}.png` });
+  const layout = await page.evaluate(() => {
+    const out: string[] = [];
+    if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
+    const boxes = [
+      ...document.querySelectorAll<HTMLElement>('header button, main button, input#input, select'),
+    ]
+      .filter((e) => e.offsetParent)
+      .map((e) => ({ id: e.id, r: e.getBoundingClientRect() }));
+    for (const { id, r } of boxes) {
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
+        out.push(`${id} is cut off`);
+      if (r.height < 24 || r.width < 24) out.push(`${id} is too small to hit`);
+    }
+    for (const a of boxes)
+      for (const b of boxes)
+        if (
+          a.id < b.id &&
+          a.r.left < b.r.right - 1 &&
+          b.r.left < a.r.right - 1 &&
+          a.r.top < b.r.bottom - 1 &&
+          b.r.top < a.r.bottom - 1
+        )
+          out.push(`${a.id} covers ${b.id}`);
+    return out;
+  });
+  check(`fits ${name}`, layout.length === 0, layout);
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
+await Promise.all([desktop(), keyboard()]);
+await Promise.all([phone(390, 844), phone(844, 390), phone(320, 568), phone(1024, 768)]);
+await Promise.all([phone(390, 844, 'de-DE'), phone(844, 390, 'de-DE'), phone(320, 568, 'de-DE')]);
+console.log(failed ? `${failed} failed` : 'All fine');
+process.exit(failed ? 1 : 0);

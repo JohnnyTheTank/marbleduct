@@ -49,7 +49,7 @@ select {
 
 #word {
   position: fixed;
-  inset: var(--top, 0) 0 var(--bottom, 0);
+  inset: var(--top, 0) var(--right, 0) var(--bottom, 0) 0;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -424,7 +424,7 @@ noscript {
 
 @media (max-width: 1080px) {
   main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 0.9rem;
   }
@@ -468,6 +468,89 @@ noscript {
 
   #download {
     padding: 0.7rem 1.2rem;
+  }
+}
+
+@media (max-width: 360px) {
+  header {
+    gap: 0.5rem;
+  }
+
+  h1 {
+    font-size: 0.88rem;
+  }
+
+  nav {
+    gap: 0.6rem;
+    font-size: 0.75rem;
+  }
+
+  .play {
+    gap: 0.7rem;
+  }
+
+  .play > button:not(#drop) {
+    width: 6em;
+  }
+
+  fieldset {
+    gap: 0.8rem;
+  }
+}
+
+/* A phone held sideways: the controls move beside the run. */
+@media (max-height: 560px) and (min-width: 600px) {
+  header {
+    padding-block: 0.7rem;
+  }
+
+  main {
+    inset: 3.4rem 0 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    justify-items: center;
+    gap: 0.5rem;
+    width: 22rem;
+    padding-top: 0;
+  }
+
+  main::before {
+    inset: -3.4rem 0 0 -4rem;
+    background: linear-gradient(to right, transparent, var(--ground) 5rem);
+  }
+
+  #form {
+    order: 1;
+    width: 100%;
+  }
+
+  #input {
+    font-size: 1.6rem;
+  }
+
+  #status {
+    min-height: 2.6em;
+    margin-top: 0.4rem;
+    font-size: 0.8125rem;
+  }
+
+  .take {
+    order: 2;
+    justify-content: center;
+    gap: 0.35rem 1.1rem;
+  }
+
+  #drop {
+    width: 3.6rem;
+    height: 3.6rem;
+  }
+
+  .play > button:not(#drop) {
+    padding: 0.5rem 0;
+  }
+
+  #download {
+    padding: 0.6rem 1.2rem;
   }
 }
 

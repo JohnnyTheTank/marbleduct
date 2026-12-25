@@ -24,7 +24,7 @@ export class Poster {
   }
 
   fit(): void {
-    const width = window.innerWidth * 0.965;
+    const width = this.element.clientWidth * 0.965;
     const height = this.element.clientHeight * 0.96;
     let best = { size: 0, stretch: 100, lines: [this.word] };
     for (const lines of splits(this.word)) {
