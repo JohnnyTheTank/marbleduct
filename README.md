@@ -55,7 +55,7 @@ node dist-cli/cli.js "Pont du Gard" --size s
 ```text
 Planned  0.50 m of track, 4 pieces
 Built    162 × 166 × 107 mm, 166 cm³
-Proven   9 of 9 marbles arrived, the first after 1.3 s
+Proven   9 of 9 marbles arrived, the first after 1.4 s
 Wrote    marbleduct-pont-du-gard-s.3mf
 ```
 
@@ -88,11 +88,11 @@ Two walls, 15 % infill, 0.2 mm layers, no supports. PLA is fine.
 
 These runs were sliced with Bambu Studio's standard profile, without a warning:
 
-| Word         | Size               | Printer | Time        | Filament |
-| ------------ | ------------------ | ------- | ----------- | -------- |
-| Pont du Gard | small              | A1 mini | 5 h 16 min  | 132 g    |
-| marbleduct   | medium             | A1      | 9 h 22 min  | 238 g    |
-| aqueduct     | large, two colours | A1      | 16 h 27 min | 395 g    |
+| Word         | Size               | Printer | Time       | Filament |
+| ------------ | ------------------ | ------- | ---------- | -------- |
+| Pont du Gard | small              | A1 mini | 5 h 16 min | 132 g    |
+| marbleduct   | medium             | A1      | 8 h 10 min | 205 g    |
+| aqueduct     | large, two colours | A1      | 14 h 5 min | 326 g    |
 
 - **Print the test piece first.** It is the switch on its own, takes 1 h 25 min and 30 g, and shows whether the
   flipper turns freely on your printer and whether your marbles fit. The page has it under "How it works", on the
@@ -131,7 +131,8 @@ slippery plastic, bouncy, too small, too large, and two marbles at once.
 
 **The same everywhere.** Browsers round sines and cosines differently, and one wrong digit is enough for another
 run. The core therefore only uses arithmetic that is exactly specified, with sine, cosine and friends of its
-own. Node and Safari's engine produce the same plans bit for bit.
+own. The plans are the same bit for bit in Chrome's and Safari's engines and on Mac and Linux, and the tests keep it
+that way.
 
 ### The switch
 
@@ -161,25 +162,34 @@ Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 17
 
 |                  | Frames per second | Slowest frame | CPU per frame | GPU per frame |
 | ---------------- | ----------------- | ------------- | ------------- | ------------- |
-| Three marbles    | 144               | 10.9 ms       | 0.2 ms        | 2.1 ms        |
-| Rain, 60 marbles | 144               | 8.7 ms        | 0.2 ms        | 2.0 ms        |
-| Ride along       | 144               | 8.8 ms        | 0.2 ms        | 2.1 ms        |
+| Three marbles    | 144               | 10.5 ms       | 0.2 ms        | 1.9 ms        |
+| Rain, 60 marbles | 144               | 8.9 ms        | 0.2 ms        | 1.5 ms        |
+| Ride along       | 144               | 8.9 ms        | 0.2 ms        | 1.6 ms        |
 
-If a GPU cannot keep up, the page lowers its resolution before it drops frames.
+If a GPU cannot keep up, the page lowers its resolution before it drops frames. The page also runs in Firefox and
+Safari; Safari holds pages to 60 frames per second unless you change that in its settings.
 
-## Tested on @@TOTAL@@ words
+## Tested on 1,020 runs
 
-@@MASS@@
+340 words in three sizes, each through the whole pipeline. All 1,020 ended in a run that passed every check, for
+900 of them the first plan was good enough. The others were thrown away and planned again, at most three times,
+mostly because a part would have started in mid-air.
+
+| Median | Track  | Rolling time | Volume  | With a switch | Time to grow |
+| ------ | ------ | ------------ | ------- | ------------- | ------------ |
+| Small  | 0.50 m | 2.6 s        | 162 cm³ | none          | 1.8 s        |
+| Medium | 0.77 m | 4.1 s        | 256 cm³ | 207 of 340    | 2.7 s        |
+| Large  | 1.09 m | 5.3 s        | 373 cm³ | 340 of 340    | 3.7 s        |
 
 Several marbles at once, on 90 runs of all sizes:
 
-| | Runs without a jam | Marbles that arrived |
-| --- | --- | --- |
-| Two at once | 87 of 90 | 174 of 180 |
-| Two dozen, one after the other | 84 of 90 | 2068 of 2160 |
-| Five poured in at once | 50 of 90 | 308 of 450 |
+|                                | Runs without a jam | Marbles that arrived |
+| ------------------------------ | ------------------ | -------------------- |
+| Two at once                    | 87 of 90           | 174 of 180           |
+| Two dozen, one after the other | 87 of 90           | 2117 of 2160         |
+| Five poured in at once         | 53 of 90           | 319 of 450           |
 
-A handful poured in at once wedges in the hopper almost every second time. The outlet is only 1.3 marbles wide,
+A handful poured in at once wedges in the hopper in four runs out of ten. The outlet is only 1.3 marbles wide,
 and none of the hopper shapes on the test bench got rid of it. On the page a small tap frees them. On your desk
 that is your finger.
 
