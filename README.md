@@ -65,6 +65,7 @@ Wrote    marbleduct-pont-du-gard-s.3mf
 | `-b`, `--marble` | marble diameter in mm, 12 to 20                        | `16`          |
 | `-o`, `--out`    | output file, `.3mf` or `.stl`                          | from the word |
 | `--json`         | print the test report as JSON                          |               |
+| `--test-piece`   | only the switch, to try the fit                        |               |
 
 ## On the page
 
@@ -75,6 +76,7 @@ Wrote    marbleduct-pont-du-gard-s.3mf
 | **Ride along**              | puts the camera behind the next marble |
 | Drag, scroll or pinch       | turn the run and look closer           |
 | Just type                   | starts a new word                      |
+| **Surprise me**             | picks a word for you                   |
 
 The page speaks English and German, works with keyboard and touch, and respects reduced motion.
 

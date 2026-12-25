@@ -181,7 +181,21 @@ main::before {
 }
 
 #form {
+  position: relative;
   max-width: 26rem;
+}
+
+#surprise {
+  position: absolute;
+  top: -0.6rem;
+  right: 0;
+  padding: 0.55rem 0 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
 }
 
 #form label {

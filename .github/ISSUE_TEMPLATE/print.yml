@@ -1,0 +1,38 @@
+name: I printed one
+description: Tell how a run or the test piece came out. Failed prints help just as much.
+title: "Print: "
+labels: [print]
+body:
+  - type: input
+    id: link
+    attributes:
+      label: Word, size and marble
+      description: The part of the page's address after the # says it all.
+      placeholder: "w=aqueduct&s=l"
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: Printer, nozzle, layer height and filament
+      placeholder: "Bambu Lab A1, 0.4 mm, 0.2 mm, PLA"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened to the marble?
+      options:
+        - It arrives every time
+        - It arrives most of the time
+        - It gets stuck
+        - It falls off
+        - The print failed
+        - I printed the test piece
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Photos and details
+      description: Where does it get stuck? Does the flipper turn freely? How big is the marble, measured?

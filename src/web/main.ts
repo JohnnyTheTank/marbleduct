@@ -14,6 +14,7 @@ import type {
 } from './protocol.ts';
 import { Sound } from './sound.ts';
 import { Stage } from './stage.ts';
+import { surprise } from './words.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = $<HTMLInputElement>('input');
@@ -250,6 +251,12 @@ input.addEventListener('input', () => {
   poster.set(input.value.trim());
   clearTimeout(typing);
   typing = window.setTimeout(grow, 420);
+});
+$('surprise').addEventListener('click', () => {
+  clearTimeout(typing);
+  input.value = surprise(language(), input.value);
+  poster.set(input.value);
+  grow();
 });
 $('form').addEventListener('submit', (event) => {
   event.preventDefault();

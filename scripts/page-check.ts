@@ -45,6 +45,10 @@ async function desktop() {
   check('speaks German', (await page.locator('#rain').textContent()) === 'Murmelregen');
   await page.click('#language');
 
+  const before = await page.inputValue('#input');
+  await page.click('#surprise');
+  await playable(page);
+  check('surprises', (await page.inputValue('#input')) !== before);
   await page.click('#rain');
   await page.keyboard.type('Trevi');
   await page.waitForFunction(() => location.hash.includes('w=Trevi'));
