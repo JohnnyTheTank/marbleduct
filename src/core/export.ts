@@ -4,6 +4,8 @@ import type { MeshData } from './geometry.ts';
 
 export interface ExportPart {
   name: string;
+  /** Parts of the same object stay together when a slicer arranges the plate. */
+  object: string;
   mesh: MeshData;
   /** Display colour as #RRGGBB. */
   color: string;
@@ -11,11 +13,13 @@ export interface ExportPart {
 
 /** The parts of a run, ready for `to3mf`. */
 export function exportParts(word: string, parts: Parts, colors: [string, string]): ExportPart[] {
-  const out = [{ name: `Marble run "${word}"`, mesh: parts.run, color: colors[0] }];
-  if (parts.letters) out.push({ name: `Letters "${word}"`, mesh: parts.letters, color: colors[1] });
+  const object = `Marble run "${word}"`;
+  const out = [{ name: 'Run', object, mesh: parts.run, color: colors[0] }];
+  if (parts.letters) out.push({ name: 'Letters', object, mesh: parts.letters, color: colors[1] });
   if (parts.flipper) {
     const { mesh, at } = parts.flipper;
-    out.push({ name: 'Flipper, goes onto the pin', mesh: layDown(mesh, at), color: colors[1] });
+    const name = 'Flipper, goes onto the pin';
+    out.push({ name, object: name, mesh: layDown(mesh, at), color: colors[1] });
   }
   return out;
 }
@@ -58,7 +62,10 @@ const number = (x: number) => {
   return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
 };
 
-/** Writes a 3MF with one object per part. Parts keep their position relative to each other. */
+/**
+ * Writes a 3MF in which every object is an assembly of its parts, all in their places. Slicers move
+ * whole objects only, so letters stay on their desk whatever happens to the plate.
+ */
 export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Array): Uint8Array {
   let x0 = Number.POSITIVE_INFINITY;
   let y0 = Number.POSITIVE_INFINITY;
@@ -98,15 +105,23 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
     }
     xml.push('</triangles></mesh></object>\n');
   });
+  const objects = [...new Set(parts.map((p) => p.object))];
+  objects.forEach((object, i) => {
+    xml.push(
+      `<object id="${parts.length + 2 + i}" type="model" name="${escapeXml(object)}"><components>`,
+      ...parts.flatMap((p, j) => (p.object === object ? [`<component objectid="${j + 2}"/>`] : [])),
+      '</components></object>\n',
+    );
+  });
   xml.push('</resources>\n<build>');
-  parts.forEach((_, i) => {
-    xml.push(`<item objectid="${i + 2}"/>`);
+  objects.forEach((_, i) => {
+    xml.push(`<item objectid="${parts.length + 2 + i}"/>`);
   });
   xml.push('</build>\n</model>\n');
 
   const files: Record<string, Uint8Array> = {
     '[Content_Types].xml': strToU8(
-      '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="png" ContentType="image/png"/></Types>',
+      '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="config" ContentType="text/xml"/></Types>',
     ),
     '_rels/.rels': strToU8(
       `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>${
@@ -117,8 +132,28 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
     ),
     '3D/3dmodel.model': strToU8(xml.join('')),
   };
+  files['Metadata/model_settings.config'] = strToU8(slicerSettings(parts, objects));
   if (thumbnail) files['Metadata/thumbnail.png'] = thumbnail;
   return zipSync(files, { level: 6 });
+}
+
+/**
+ * Bambu Studio and Orca Slicer take the filament of a part from this file of theirs instead of its
+ * colour; other readers skip it. Filament 1 is the first colour, filament 2 the second, and so on.
+ */
+function slicerSettings(parts: ExportPart[], objects: string[]): string {
+  const colors = [...new Set(parts.map((p) => p.color))];
+  const meta = (key: string, value: string | number) =>
+    `<metadata key="${key}" value="${escapeXml(String(value))}"/>`;
+  const list = objects.map((object, i) => {
+    const mine = parts.filter((p) => p.object === object);
+    const inside = mine.map(
+      (p) =>
+        `<part id="${parts.indexOf(p) + 2}" subtype="normal_part">${meta('name', p.name)}${meta('extruder', colors.indexOf(p.color) + 1)}</part>`,
+    );
+    return `<object id="${parts.length + 2 + i}">${meta('name', object)}${meta('extruder', colors.indexOf(mine[0].color) + 1)}${inside.join('')}</object>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<config>${list.join('')}</config>\n`;
 }
 
 /** Binary STL with all parts in their places. */
