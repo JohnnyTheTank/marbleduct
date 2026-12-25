@@ -1,44 +1,29 @@
 /** A straight track with one switch, shared by the test benches and the tests. */
-import { downhill, line, type P } from '../src/core/curves.ts';
-import { switchLanes } from '../src/core/flipper.ts';
-import { buildRun, describe } from '../src/core/geometry.ts';
+import { buildRun, describe, type MeshData } from '../src/core/geometry.ts';
 import { loadKernel } from '../src/core/kernel.ts';
-import { SIZES, trackSpec } from '../src/core/params.ts';
-import { measure, setWalls } from '../src/core/planner.ts';
+import { type TrackSpec, trackSpec } from '../src/core/params.ts';
 import { loadPhysics, type Marble, MarbleWorld, type Surface } from '../src/core/sim.ts';
-import type { Piece, Plan } from '../src/core/types.ts';
+import { switchPlan } from '../src/core/testpiece.ts';
+import type { SwitchInfo } from '../src/core/types.ts';
 
 export async function switchBench(diameter = 16) {
   const [k] = await Promise.all([loadKernel(), loadPhysics()]);
   const t = trackSpec(diameter);
-  const from: P = { x: 90, y: 0, z: 30, h: Math.PI, k: 0 };
-  const below = line(from, 30, 0.057);
-  const lanes = switchLanes(below[below.length - 1], 1, 0.062, t);
-  const above = line(lanes.main[lanes.main.length - 1], 60, 0.057);
-  const { fork } = lanes;
-  const pieces: Piece[] = [
-    { kind: 'straight', chunks: [downhill(above)] },
-    { kind: 'switch', chunks: [downhill(lanes.main)], lane: downhill(lanes.other), fork },
-    { kind: 'straight', chunks: [downhill(below)] },
-  ];
-  const length = measure(pieces);
-  setWalls(pieces, t);
-  const top = above[above.length - 1];
-  const plan: Plan = {
-    seed: 'bench',
-    size: SIZES.m,
-    track: t,
-    pieces,
-    start: { x: top.x, y: top.y, z: top.z, hopper: { x: top.x - 13, y: top.y } },
-    finish: { x: 160, y: 0, r: 24 },
-    length,
-    drop: 5,
-    score: 0,
-  };
-  return { k, t, plan, fork, top, solid: describe(buildRun(k, plan)) };
+  const plan = switchPlan(t, 60, 30, 30);
+  const fork = plan.pieces[1].fork;
+  if (!fork) throw new Error('The bench has no switch.');
+  const [top] = plan.pieces[0].chunks[0];
+  return { k, t, plan, fork, top, end: 0, solid: describe(buildRun(k, plan)) };
 }
 
-export type SwitchBench = Awaited<ReturnType<typeof switchBench>>;
+/** What the bench needs to know: a solid with a switch in it, where its track begins and ends. */
+export interface SwitchBench {
+  t: TrackSpec;
+  fork: SwitchInfo;
+  top: { x: number; y: number; z: number };
+  end: number;
+  solid: { mesh: MeshData };
+}
 
 export interface Traveller {
   marble: Marble;
@@ -87,7 +72,7 @@ export class SwitchTrack {
       o.still = Math.hypot(v.x, v.y, v.z) * 10 < 6 ? o.still + 1 / 60 : 0;
       if (!o.side && p.x * 10 > this.bench.fork.x + 15) o.side = Math.sign(p.y);
       if (p.z < 1.2) o.state = 'lost';
-      else if (p.x * 10 > 88) o.state = 'through';
+      else if (p.x * 10 > this.bench.end - 2) o.state = 'through';
       else if (o.still > 1.5) o.state = 'stuck';
       if (o.state !== 'rolling') this.world.removeMarble(o.marble);
     }

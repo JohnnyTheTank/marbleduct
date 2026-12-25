@@ -1,12 +1,21 @@
 #!/usr/bin/env node
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { exportParts, fileName, to3mf, toStl } from './core/export.ts';
+import {
+  type ExportInfo,
+  type ExportPart,
+  exportParts,
+  fileName,
+  to3mf,
+  toStl,
+} from './core/export.ts';
 import { generate } from './core/generate.ts';
 import { SIZES, type SizeId } from './core/params.ts';
 import { TEST_MARBLES } from './core/stress.ts';
+import { testPiece, testPieceInfo } from './core/testpiece.ts';
 
 const HELP = `marbleduct <word> [options]
+marbleduct --test-piece [--marble <mm>] [--out <file>]
 
 Grows a marble run from a word, proves it with a physics simulation and writes a 3MF.
 
@@ -14,6 +23,7 @@ Grows a marble run from a word, proves it with a physics simulation and writes a
   -b, --marble <mm>     marble diameter, 12 to 20 (default: 16)
   -o, --out <file>      output file, .3mf or .stl (default: marbleduct-<word>-<size>.3mf)
       --json            print the report as JSON
+      --test-piece      only the switch, to see whether its flipper turns on your printer
   -h, --help            show this help
 `;
 
@@ -29,11 +39,12 @@ const { values, positionals } = parseArgs({
     marble: { type: 'string', short: 'b', default: '16' },
     out: { type: 'string', short: 'o' },
     json: { type: 'boolean', default: false },
+    'test-piece': { type: 'boolean', default: false },
     help: { type: 'boolean', short: 'h', default: false },
   },
 });
 const word = positionals.join(' ').trim();
-if (values.help || !word) {
+if (values.help || (!word && !values['test-piece'])) {
   console.log(HELP);
   process.exit(values.help ? 0 : 1);
 }
@@ -41,8 +52,21 @@ if (!(values.size in SIZES)) fail(`Unknown size "${values.size}". Use s, m or l.
 const size = values.size as SizeId;
 const marble = Number(values.marble);
 if (!(marble >= 12 && marble <= 20)) fail('The marble has to be between 12 and 20 mm.');
-const out = values.out ?? `${fileName(word, size)}.3mf`;
+const name = values['test-piece'] ? testPieceInfo(marble).name : fileName(word, size);
+const out = values.out ?? `${name}.3mf`;
 if (!/\.(3mf|stl)$/i.test(out)) fail('The output file has to end in .3mf or .stl.');
+
+const COLORS: [string, string] = ['#F2B632', '#1F3FA8'];
+const write = (parts: ExportPart[], info: ExportInfo) =>
+  writeFileSync(out, /\.stl$/i.test(out) ? toStl(parts) : to3mf(parts, info));
+
+if (values['test-piece']) {
+  const { parts } = await testPiece(marble);
+  const info = testPieceInfo(marble);
+  write(exportParts(info.word, parts, [COLORS[0], COLORS[0]]), info);
+  console.log(`Wrote    ${out}`);
+  process.exit(0);
+}
 
 const say = (text: string) => {
   if (!values.json) console.log(text);
@@ -67,16 +91,10 @@ const run = await generate(word, {
   },
 });
 const { solid } = run;
-const printed = exportParts(word, run.parts, ['#F2B632', '#1F3FA8']);
-writeFileSync(
-  out,
-  /\.stl$/i.test(out)
-    ? toStl(printed)
-    : to3mf(printed, {
-        title: `Marbleduct: ${word}`,
-        description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
-      }),
-);
+write(exportParts(word, run.parts, COLORS), {
+  title: `Marbleduct: ${word}`,
+  description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
+});
 if (values.json) {
   console.log(
     JSON.stringify({

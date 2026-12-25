@@ -1,12 +1,14 @@
 import kernelUrl from 'manifold-3d/manifold.wasm?url';
 import { exportParts, fileName, to3mf } from '../core/export.ts';
 import { generate, type MarbleRun } from '../core/generate.ts';
+import { testPiece, testPieceInfo } from '../core/testpiece.ts';
 import { bakeSky, shade } from './bake.ts';
 import type {
   ExportRequest,
   GenerateRequest,
   GeneratorMessage,
   GeneratorRequest,
+  TestPieceRequest,
 } from './protocol.ts';
 
 const send = (message: GeneratorMessage, transfer: Transferable[] = []) =>
@@ -20,6 +22,10 @@ let latest: { request: GenerateRequest; run: MarbleRun } | null = null;
 self.onmessage = ({ data }: MessageEvent<GeneratorRequest>) => {
   if (data.type === 'export') {
     exportFile(data);
+    return;
+  }
+  if (data.type === 'testpiece') {
+    void exportTestPiece(data);
     return;
   }
   queue = data;
@@ -37,7 +43,15 @@ function exportFile({ id, colors, thumbnail }: ExportRequest): void {
     },
     thumbnail,
   );
-  send({ type: 'file', id, name: `${fileName(word, size)}.3mf`, data }, [data.buffer]);
+  const name = `${fileName(word, size)}.3mf`;
+  send({ type: 'file', id, what: 'run', name, data }, [data.buffer]);
+}
+
+async function exportTestPiece({ id, marble, color }: TestPieceRequest): Promise<void> {
+  const { parts } = await testPiece(marble, kernelUrl);
+  const { word, name, ...info } = testPieceInfo(marble);
+  const data = to3mf(exportParts(word, parts, [color, color]), info);
+  send({ type: 'file', id, what: 'testpiece', name: `${name}.3mf`, data }, [data.buffer]);
 }
 
 async function work(): Promise<void> {

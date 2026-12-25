@@ -30,6 +30,11 @@ const en = {
   saved: 'Saved. It prints without supports.',
   savedFlipper:
     'Saved. The small loose part is the flipper: put it on the pin where the track parts, tongue uphill.',
+  savedPiece:
+    'Saved. The flipper has to turn on its pin by its own weight when you tilt the piece.',
+  testPiece: 'Save the test piece',
+  testPieceHint:
+    'Not sure about your printer? Print the switch on its own first. It shows whether the flipper turns freely and whether your marbles fit.',
   ready:
     '{length} m of track, {size} mm, {volume} cm³. All {marbles} test marbles arrived, the first after {time} s.',
   failed: 'No run found for this word. Try another one or a larger size.',
@@ -75,6 +80,11 @@ const de: typeof en = {
   saved: 'Gespeichert. Die Bahn druckt ohne Stützen.',
   savedFlipper:
     'Gespeichert. Das kleine lose Teil ist der Weichenhebel: Steck ihn auf den Stift an der Gabelung, Zunge bergauf.',
+  savedPiece:
+    'Gespeichert. Wenn du das Teil kippst, muss sich der Hebel auf dem Stift von selbst drehen.',
+  testPiece: 'Teststück speichern',
+  testPieceHint:
+    'Unsicher, ob dein Drucker das schafft? Drucke zuerst nur die Weiche. Daran siehst du, ob der Hebel frei dreht und ob deine Murmeln passen.',
   ready:
     '{length} m Strecke, {size} mm, {volume} cm³. Alle {marbles} Testmurmeln kamen an, die erste nach {time} s.',
   failed: 'Für dieses Wort fand sich keine Bahn. Nimm ein anderes oder eine größere Größe.',

@@ -176,6 +176,10 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       a.download = data.name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      if (data.what === 'testpiece') {
+        say(() => t('savedPiece'));
+        break;
+      }
       download.disabled = !playable;
       say(() => t(current?.forks.length ? 'savedFlipper' : 'saved'));
       break;
@@ -228,6 +232,12 @@ download.addEventListener('click', async () => {
   ask({ type: 'export', id: request, colors: [palette.run, palette.sign], thumbnail }, [
     thumbnail.buffer as ArrayBuffer,
   ]);
+});
+
+$('test-piece').addEventListener('click', () => {
+  const { marble: d } = settings();
+  ask({ type: 'testpiece', id: request, marble: d, color: palette.run });
+  about.close();
 });
 
 $('sound').addEventListener('click', async ({ currentTarget }) => {

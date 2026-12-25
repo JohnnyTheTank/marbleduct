@@ -4,7 +4,7 @@ import type { TrialId } from '../core/stress.ts';
 import type { PieceKind, Start, SwitchInfo } from '../core/types.ts';
 import type { RenderMesh, SkyVolume } from './bake.ts';
 
-export type GeneratorRequest = GenerateRequest | ExportRequest;
+export type GeneratorRequest = GenerateRequest | ExportRequest | TestPieceRequest;
 
 /** Asks for the file of the run that was finished last. */
 export interface ExportRequest {
@@ -13,6 +13,14 @@ export interface ExportRequest {
   /** Of the run and of the letters. */
   colors: [string, string];
   thumbnail: Uint8Array;
+}
+
+/** Asks for the switch on its own, to try the fit before printing a whole run. */
+export interface TestPieceRequest {
+  type: 'testpiece';
+  id: number;
+  marble: number;
+  color: string;
 }
 
 export interface GenerateRequest {
@@ -59,7 +67,7 @@ export type GeneratorMessage =
   | { type: 'trial'; id: number; trial: TrialSummary }
   | { type: 'rejected'; id: number }
   | { type: 'done'; id: number; ms: number }
-  | { type: 'file'; id: number; name: string; data: Uint8Array }
+  | { type: 'file'; id: number; what: 'run' | 'testpiece'; name: string; data: Uint8Array }
   | { type: 'failed'; id: number; message: string };
 
 export type PhysicsRequest =
