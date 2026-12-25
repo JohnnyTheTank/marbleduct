@@ -535,6 +535,38 @@ noscript {
   }
 }
 
+/* A short phone: what the controls save goes to the run. */
+@media (max-width: 480px) and (max-height: 700px) {
+  main {
+    gap: 0.75rem;
+    padding-bottom: max(0.8rem, env(safe-area-inset-bottom));
+  }
+
+  #drop {
+    width: 3.6rem;
+    height: 3.6rem;
+  }
+
+  .play > button:not(#drop) {
+    padding: 0.5rem 0;
+  }
+
+  #input {
+    font-size: 1.6rem;
+  }
+
+  .take {
+    gap: 0 1rem;
+    margin-top: -0.5rem;
+    font-size: 0.9375rem;
+  }
+
+  #download {
+    padding: 0.5rem 1rem;
+    font-size: 1rem;
+  }
+}
+
 /* A phone held sideways: the controls move beside the run. */
 @media (max-height: 560px) and (min-width: 600px) {
   header {

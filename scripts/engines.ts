@@ -45,7 +45,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   for (let i = 0; i < 100 && !poster; i++) await wait(100);
   if (poster) await fetch('/poster', { method: 'POST', body: poster });
   await fetch('/report', { method: 'POST', headers: { 'x-report': encodeURIComponent(JSON.stringify({
-    status, ready, fps, problems, poster: poster?.size, agent: navigator.userAgent, visible: document.visibilityState })) }, body: picture });
+    status, ready, fps, problems, poster: poster?.size, ratio: stage?.stats.pixelRatio, sharpest: devicePixelRatio, gpu: stage?.stats.gpu, agent: navigator.userAgent, visible: document.visibilityState })) }, body: picture });
 })();
 </script>`;
 

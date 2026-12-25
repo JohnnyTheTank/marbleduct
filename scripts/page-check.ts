@@ -365,7 +365,13 @@ await Promise.all([
   offline('the generator', /generator\.worker/, false),
   offline('the physics engine', /physics\.worker/, false),
 ]);
-await Promise.all([phone(390, 844), phone(844, 390), phone(320, 568), phone(1024, 768)]);
+await Promise.all([
+  phone(390, 844),
+  phone(844, 390),
+  phone(320, 568),
+  phone(375, 667),
+  phone(1024, 768),
+]);
 await Promise.all([phone(390, 844, 'de-DE'), phone(844, 390, 'de-DE'), phone(320, 568, 'de-DE')]);
 console.log(failed ? `${failed} failed` : 'All fine');
 process.exit(failed ? 1 : 0);
