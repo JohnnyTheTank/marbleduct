@@ -20,7 +20,18 @@ async function monkey(touch: boolean): Promise<boolean> {
   let files = 0;
   page.on('download', () => files++);
   await playable(page);
-  const buttons = ['#drop', '#rain', '#ride', '#surprise', '#picture', '#download', '#language'];
+  const buttons = [
+    '#drop',
+    '#rain',
+    '#ride',
+    '#new-run',
+    '#pause',
+    '#stop',
+    '#restart',
+    '#picture',
+    '#download',
+    '#language',
+  ];
   const press = (target: string) => page.click(target, { timeout: 400, noWaitAfter: true });
   const actions: [number, () => Promise<unknown>][] = [
     [10, () => press(rng.pick(buttons))],

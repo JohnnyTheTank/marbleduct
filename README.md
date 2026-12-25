@@ -69,20 +69,23 @@ Wrote    marbleduct-pont-du-gard-s.3mf
 
 ## On the page
 
-|                             |                                        |
-| --------------------------- | -------------------------------------- |
-| **Space** or the big marble | drops a marble                         |
-| **Let it rain**             | sixty of them                          |
-| **Ride along**              | puts the camera behind the next marble |
-| Drag, scroll or pinch       | turn the run and look closer           |
-| Just type                   | starts a new word                      |
-| **Surprise me**             | picks a word for you                   |
-| **Save picture**            | makes a poster of your run             |
+|                             |                                                        |
+| --------------------------- | ------------------------------------------------------ |
+| **Space** or the big marble | drops a marble                                         |
+| **Let it rain**             | sixty of them, one by one                              |
+| **Ride along**              | puts the camera behind the next marble, in slow motion |
+| **Pause**                   | holds the marbles, you can still turn the run          |
+| **Stop**                    | takes all marbles off the run                          |
+| **Restart**                 | clears the run and repeats the last drop, rain or ride |
+| **New run**                 | picks a new word and grows its run                     |
+| Drag, scroll or pinch       | turn the run and look closer                           |
+| Just type                   | starts a new word                                      |
+| **Save picture**            | makes a poster of your run                             |
 
 The page speaks English and German, works with keyboard and touch, and respects reduced motion.
 
 <p align="center">
-  <img src="docs/ride.webp" alt="The camera follows a marble down the track, through arches and around a spiral" width="100%">
+  <img src="docs/ride.webp" alt="The camera follows a marble through a funnel, past the switch, under arches and into the bowl" width="100%">
 </p>
 
 **Save picture** gives you the run as a poster, 1600 × 2000 pixels, with the marbles where they are at that moment:
@@ -165,20 +168,31 @@ told apart, one by one.
 ### 120 frames per second
 
 Simulation and drawing never wait for each other. The physics runs 90 ms ahead in a worker and sends states with
-time stamps, the page only blends between them. Light is almost free: how much sky each point sees is baked into
+time stamps, the page only blends between them. The marbles follow the page's own clock, so it can pause them or
+slow them down without a jump. Light is almost free: how much sky each point sees is baked into
 a small volume once per run, the sun's shadow map is only drawn while the run grows, and marbles cast their
 shadows through a coarse 3D texture. One marble costs as much as a hundred.
 
 Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 1720 pixels), large run:
 
-|                  | Frames per second | Slowest frame | CPU per frame | GPU per frame |
-| ---------------- | ----------------- | ------------- | ------------- | ------------- |
-| Three marbles    | 144               | 10.1 ms       | 0.2 ms        | 2.3 ms        |
-| Rain, 60 marbles | 144               | 8.8 ms        | 0.2 ms        | 3.0 ms        |
-| Ride along       | 144               | 8.5 ms        | 0.2 ms        | 3.2 ms        |
+|                    | Frames per second | Slowest frame | CPU per frame | GPU per frame |
+| ------------------ | ----------------- | ------------- | ------------- | ------------- |
+| Three marbles      | 144               | 10.1 ms       | 0.2 ms        | 2.3 ms        |
+| 60 marbles at once | 144               | 8.8 ms        | 0.2 ms        | 3.0 ms        |
+
+The ride along got a new camera later. On a 120 Hz display it runs at 120 frames per second, the slowest took
+11.6 ms, with 0.3 ms per frame on the CPU and 2.2 ms on the GPU.
 
 If a GPU cannot keep up, the page lowers its resolution before it drops frames. The page also runs in Firefox and
 Safari; Safari holds pages to about 60 frames per second unless you change that in its settings.
+
+### A calm ride
+
+A marble rocks in its channel, turns more than twice a second in a spiral and drops straight down through
+the hole of a funnel. A camera that just follows it makes you seasick. This one gets the physics almost half a
+second early, so it knows where the marble will be and smooths over past and future at once: nothing lags behind.
+Its filter leaves curves as they are, which keeps it from cutting corners into the wall. The ride runs at half
+speed, and slower still where the track turns tightly.
 
 ## Tested on 1,020 runs
 

@@ -28,14 +28,21 @@
       <form id="form" autocomplete="off">
         <label for="input" data-t="word">Your word</label>
         <input id="input" maxlength="40" spellcheck="false" autocapitalize="off" enterkeyhint="go" />
-        <button type="button" id="surprise" data-t="surprise">Surprise me</button>
         <p id="status" role="status"></p>
       </form>
 
       <div class="play">
-        <button type="button" id="rain" data-t="rain">Let it rain</button>
-        <button type="button" id="drop"><span data-t="drop">Drop a marble</span></button>
-        <button type="button" id="ride" aria-pressed="false" data-t="ride">Ride along</button>
+        <div class="throw">
+          <button type="button" id="rain" data-t="rain">Let it rain</button>
+          <button type="button" id="drop"><span data-t="drop">Drop a marble</span></button>
+          <button type="button" id="ride" aria-pressed="false" data-t="ride">Ride along</button>
+        </div>
+        <div class="deck">
+          <button type="button" id="pause" data-t="pause">Pause</button>
+          <button type="button" id="stop" data-t="stop">Stop</button>
+          <button type="button" id="restart" data-t="restart">Restart</button>
+          <button type="button" id="new-run" data-t="newRun">New run</button>
+        </div>
       </div>
 
       <div class="take">

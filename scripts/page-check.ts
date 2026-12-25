@@ -71,9 +71,9 @@ async function desktop() {
   await page.click('#ride');
 
   const before = await page.inputValue('#input');
-  await page.click('#surprise');
+  await page.click('#new-run');
   await playable(page);
-  check('surprises', (await page.inputValue('#input')) !== before);
+  check('grows a new run', (await page.inputValue('#input')) !== before);
   await page.click('#rain');
   await page.keyboard.type('Trevi');
   await page.waitForFunction(() => location.hash.includes('w=Trevi'));
@@ -87,7 +87,7 @@ async function keyboard() {
   const { page, problems, close } = await openPage({ hash: '#w=keys&s=s' });
   await playable(page);
   const seen: string[] = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 18; i++) {
     await page.keyboard.press('Tab');
     const at = await page.evaluate(() => {
       const e = document.activeElement as HTMLElement;
@@ -111,6 +111,10 @@ async function keyboard() {
     'rain',
     'drop',
     'ride',
+    'pause',
+    'stop',
+    'restart',
+    'new-run',
     'picture',
     'download',
   ])
@@ -124,6 +128,101 @@ async function keyboard() {
   await close();
 }
 
+/** Pause, stop, restart, and the ride. */
+async function controls() {
+  const { page, problems, close } = await openPage({
+    hash: '#w=marbleduct&s=m',
+    width: 960,
+    height: 600,
+  });
+  await playable(page);
+  const look = () =>
+    page.evaluate(() => {
+      const { stage } = (window as any).marbleduct;
+      const count: number = stage.stats.marbles;
+      return {
+        count,
+        places: [...stage.marbles.offset.array.slice(0, count * 4)].join(),
+        clock: stage.clock as number,
+        riding: stage.isRiding as boolean,
+        moment: stage.rideMoment as number,
+        ahead: stage.frames.length as number,
+      };
+    });
+  const label = () => page.locator('#pause').textContent();
+  await page.click('#rain');
+  await page.waitForTimeout(1800);
+  await page.click('#pause');
+  await page.waitForTimeout(100);
+  const held = await look();
+  await page.waitForTimeout(500);
+  const still = await look();
+  check('pause holds the marbles', held.count > 2 && held.places === still.places, held.count);
+  check('the button now resumes', (await label()) === 'Resume', await label());
+  await page.click('#pause');
+  await page.waitForTimeout(50);
+  const on = await look();
+  await page.waitForTimeout(400);
+  const later = await look();
+  check('they go on from where they were', on.clock - still.clock < 250, on.clock - still.clock);
+  check('and roll again', later.places !== still.places && (await label()) === 'Pause');
+
+  await page.click('#stop');
+  const gone: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    gone.push((await look()).count);
+    await page.waitForTimeout(100);
+  }
+  check('stop takes all marbles away', Math.max(...gone) === 0, gone);
+  await page.click('#restart');
+  await page.waitForTimeout(2700);
+  const rain = await look();
+  check('restart repeats the rain', rain.count > 2, rain.count);
+  check('the rain falls marble by marble', rain.count < 6, rain.count);
+  await page.click('#drop');
+  await page.waitForTimeout(1200);
+  const more = await look();
+  check('one more marble does not hurry the rain', more.count < rain.count + 5, more.count);
+
+  await page.click('#stop');
+  await page.click('#ride');
+  await page.waitForTimeout(3000);
+  const ride = await look();
+  check('rides along', ride.riding && ride.moment > 60, ride);
+  const free = await page.evaluate(() => {
+    const top = document.querySelector('.play')?.getBoundingClientRect().top ?? 0;
+    return top / innerHeight;
+  });
+  check('the controls leave the marble free', free > 0.65, free);
+  await page.click('#pause');
+  await page.waitForTimeout(100);
+  const a = await look();
+  await page.waitForTimeout(300);
+  const b = await look();
+  check('pause holds the ride, too', a.riding && a.moment === b.moment, [a.moment, b.moment]);
+  await page.click('#restart');
+  await page.waitForTimeout(700);
+  const again = await look();
+  check('restart rides again from the top', again.riding && again.moment < 80, again);
+  await page.waitForFunction(() => !(window as any).marbleduct.stage.isRiding, null, {
+    timeout: 30_000,
+  });
+  check('the ride ends at the bowl', true);
+  await page.click('#ride');
+  await page.waitForTimeout(1500);
+  await page.click('#stop');
+  await page.waitForTimeout(1600);
+  const over = await look();
+  const back = await page.evaluate(() => (window as any).marbleduct.stage.rideBlend);
+  check('stop ends the ride', !over.riding && over.count === 0 && back === 0, [over, back]);
+  await page.click('#pause');
+  await page.click('#drop');
+  await page.waitForTimeout(400);
+  check('a new marble ends the pause', (await look()).count === 1 && (await label()) === 'Pause');
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
 /** What only happens on phones, on weak connections or once a night. */
 async function rough() {
   const phone = await openPage({ hash: '#w=Emma&s=s', width: 390, height: 844, touch: true });
@@ -131,12 +230,17 @@ async function rough() {
   await phone.page.tap('#ride');
   await phone.page.waitForTimeout(700);
   const large = await phone.page.locator('label:has(input[value=l])').boundingBox();
-  const lucky = await phone.page.locator('#surprise').boundingBox();
-  for (const box of [large, lucky])
+  const save = await phone.page.locator('#picture').boundingBox();
+  let files = 0;
+  phone.page.on('download', () => files++);
+  for (const box of [large, save])
     if (box) await phone.page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   await phone.page.waitForTimeout(700);
   const address = await phone.page.evaluate(() => location.hash);
-  check('a finger does not press what the ride hides', address === '#w=Emma&s=s', address);
+  check('a finger does not press what the ride hides', address === '#w=Emma&s=s' && files === 0, [
+    address,
+    files,
+  ]);
   await phone.page.tap('#ride');
   await phone.page.waitForTimeout(700);
   await phone.page.tap('label:has(input[value=m])');
@@ -339,6 +443,11 @@ async function phone(width: number, height: number, locale = 'en-US') {
       const e = document.getElementById(id);
       if (e?.matches('button:not(#drop)') && e.scrollWidth > e.clientWidth)
         out.push(`${id} is too narrow for its text`);
+      if (e?.matches('.throw button:not(#drop)')) {
+        const text = document.createRange();
+        text.selectNodeContents(e);
+        if (r.width - text.getBoundingClientRect().width < 14) out.push(`${id} has no air`);
+      }
       if (r.height < 24 || r.width < 24) out.push(`${id} is too small to hit`);
     }
     for (const a of boxes)
@@ -359,7 +468,7 @@ async function phone(width: number, height: number, locale = 'en-US') {
 }
 
 await Promise.all([desktop(), keyboard()]);
-await Promise.all([hasty(), rough()]);
+await Promise.all([hasty(), rough(), controls()]);
 await Promise.all([
   offline('the geometry kernel', /manifold.*\.wasm/, true),
   offline('the generator', /generator\.worker/, false),
@@ -372,6 +481,12 @@ await Promise.all([
   phone(375, 667),
   phone(1024, 768),
 ]);
-await Promise.all([phone(390, 844, 'de-DE'), phone(844, 390, 'de-DE'), phone(320, 568, 'de-DE')]);
+await Promise.all([
+  phone(390, 844, 'de-DE'),
+  phone(844, 390, 'de-DE'),
+  phone(320, 568, 'de-DE'),
+  phone(375, 667, 'de-DE'),
+  phone(1200, 800, 'de-DE'),
+]);
 console.log(failed ? `${failed} failed` : 'All fine');
 process.exit(failed ? 1 : 0);

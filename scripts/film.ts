@@ -57,12 +57,12 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForTimeout(700);
     await page.click('#rain');
     await page.mouse.move(5, 5);
-    await page.waitForTimeout(5200);
-    // The surprise is the run from the beginning, so the film is a loop.
+    await page.waitForTimeout(6200);
+    // The new run is the one from the beginning, so the film is a loop.
     await page.evaluate(() => {
       const { random } = Math;
       Math.random = () => 0;
-      document.getElementById('surprise')?.click();
+      document.getElementById('new-run')?.click();
       Math.random = random;
     });
     await page.waitForTimeout(500);
@@ -80,7 +80,7 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
       timeout: 15_000,
     });
     // The marble rests in the bowl for a while before it goes.
-    trim = 1.5;
+    trim = 1.2;
   },
   async switch(page) {
     await page.addStyleTag({

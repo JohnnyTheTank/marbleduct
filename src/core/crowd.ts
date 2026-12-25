@@ -32,14 +32,18 @@ export interface Rolling {
 
 /** Marbles in the hopper at which the feeder waits. */
 const FULL = 2;
+/** Seconds between two marbles that are wanted at once. */
+const AT_ONCE = 0.12;
 
 export class Crowd {
   readonly world: MarbleWorld;
   readonly marbles: Rolling[] = [];
   arrived = 0;
   spilled = 0;
-  /** Marbles still to be dropped. */
+  /** Marbles still to be dropped, one after the other. */
   waiting = 0;
+  /** Marbles that cut in: they fall as soon as there is room. */
+  urgent = 0;
   /** Seconds between two marbles, if the hopper has room. */
   every = 0.35;
   /** Keep the hopper from overflowing. */
@@ -87,14 +91,18 @@ export class Crowd {
   clear(): void {
     for (const m of [...this.marbles]) this.remove(m);
     this.waiting = 0;
+    this.urgent = 0;
   }
 
   /** Moves everything on by `steps` simulation steps. */
   advance(steps: number): void {
     const dt = SIM_DT * steps;
     this.sinceDrop += dt;
-    if (this.waiting > 0 && this.sinceDrop >= this.every && !(this.polite && this.hopperFull())) {
-      this.waiting--;
+    const due =
+      this.urgent > 0 ? AT_ONCE : this.waiting > 0 ? this.every : Number.POSITIVE_INFINITY;
+    if (this.sinceDrop >= due && !(this.polite && this.hopperFull())) {
+      if (this.urgent > 0) this.urgent--;
+      else this.waiting--;
       const a = this.nextId * 2.4;
       const spread = 2 + ((this.nextId * 5) % 5);
       this.drop(Math.cos(a) * spread, Math.sin(a) * spread);

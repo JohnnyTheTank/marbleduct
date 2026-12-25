@@ -25,9 +25,13 @@ const picture = $<HTMLButtonElement>('picture');
 const marble = $<HTMLSelectElement>('marble');
 const sizes = document.querySelectorAll<HTMLInputElement>('input[name=size]');
 const about = $<HTMLDialogElement>('about');
-const playButtons = ['drop', 'rain', 'ride'].map((id) => $<HTMLButtonElement>(id));
+const playButtons = ['drop', 'rain', 'ride', 'pause', 'stop', 'restart'].map((id) =>
+  $<HTMLButtonElement>(id),
+);
 
 const FIRST_WORD = 'marbleduct';
+/** Marbles, and seconds between two of them: slow enough to follow each one with the eyes. */
+const RAIN = { count: 60, every: 0.6 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let stage: Stage;
@@ -110,6 +114,35 @@ function setPlayable(on: boolean): void {
   picture.disabled = !on;
 }
 
+/** Takes all marbles off the run, those included that the physics already knows about. */
+function sweep(): void {
+  physicsRun++;
+  tell({ type: 'clear' });
+  stage.clearMarbles();
+}
+
+function setPaused(on: boolean): void {
+  stage.paused = on;
+  const button = $('pause');
+  button.dataset.t = on ? 'resume' : 'pause';
+  button.textContent = t(on ? 'resume' : 'pause');
+}
+
+/** What was thrown in last, for the restart. */
+let last = { count: 1, every: 0.12, along: false };
+
+function play(count = 1, every = 0.12, along = false): void {
+  if (!playable) return;
+  last = { count, every, along };
+  setPaused(false);
+  if (along) {
+    stage.startRide();
+    $('ride').setAttribute('aria-pressed', 'true');
+    document.body.classList.add('riding');
+  }
+  tell({ type: 'drop', count, every });
+}
+
 let lastKey = '';
 function grow(): void {
   const { word, size, marble: d } = settings();
@@ -123,7 +156,8 @@ function grow(): void {
   grown = false;
   trials = 0;
   setPlayable(false);
-  tell({ type: 'clear' });
+  setPaused(false);
+  sweep();
   paint(word);
   say(() => t('planning'));
   writeAddress();
@@ -150,7 +184,7 @@ function start(): void {
   setPlayable(true);
   exporting = false;
   report(describe);
-  tell({ type: 'drop', count: 3, every: 0.55 });
+  play(3, 0.55);
 }
 
 function save(name: string, data: Blob): void {
@@ -233,34 +267,35 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
 physics.onmessage = ({ data }: MessageEvent<PhysicsMessage>) => {
   if (data.run !== physicsRun) return;
   stage.pushFrames(data.frames);
-  sound.update(data.hits, data.rolling);
 };
+
+stage.onAdvance = (now, until) => tell({ type: 'advance', now, until });
+stage.onHear = (hits, rolling) => sound.update(hits, rolling);
 
 stage.onGrown = () => {
   grown = true;
   start();
 };
 
-const drop = (count = 1, every = 0.12) => {
-  if (playable) tell({ type: 'drop', count, every });
-};
-
-$('drop').addEventListener('click', () => drop());
-$('rain').addEventListener('click', () => drop(60, 0.09));
-const ride = $('ride');
-ride.addEventListener('click', () => {
-  if (stage.isRiding) {
-    stage.endRide();
-    return;
-  }
-  stage.ride();
-  ride.setAttribute('aria-pressed', 'true');
-  document.body.classList.add('riding');
-  drop();
+$('drop').addEventListener('click', () => play());
+$('rain').addEventListener('click', () => play(RAIN.count, RAIN.every));
+$('ride').addEventListener('click', () => {
+  if (stage.isRiding) stage.endRide();
+  else play(1, 0.12, true);
+});
+$('pause').addEventListener('click', () => setPaused(!stage.paused));
+$('stop').addEventListener('click', () => {
+  setPaused(false);
+  sweep();
+  stage.endRide();
+});
+$('restart').addEventListener('click', () => {
+  sweep();
+  play(last.count, last.every, last.along || stage.isRiding);
 });
 stage.onNear = (near) => document.body.classList.toggle('near', near);
 stage.onRideEnd = () => {
-  ride.setAttribute('aria-pressed', 'false');
+  $('ride').setAttribute('aria-pressed', 'false');
   document.body.classList.remove('riding');
 };
 
@@ -310,7 +345,7 @@ input.addEventListener('input', () => {
   clearTimeout(typing);
   typing = window.setTimeout(grow, 420);
 });
-$('surprise').addEventListener('click', () => {
+$('new-run').addEventListener('click', () => {
   clearTimeout(typing);
   input.value = surprise(language(), input.value);
   poster.set(input.value);
@@ -351,7 +386,7 @@ window.addEventListener('keydown', (event) => {
     // On a button, the space bar presses it.
     if (target.closest('button')) return;
     event.preventDefault();
-    drop();
+    play();
   } else if (event.key.length === 1) {
     // Typing anywhere starts a new word.
     input.value = '';
@@ -403,6 +438,11 @@ function layout(): void {
   document.documentElement.style.setProperty('--top', `${top}px`);
   document.documentElement.style.setProperty('--bottom', `${bottom}px`);
   document.documentElement.style.setProperty('--right', `${right}px`);
+  // On the ride the rest of the controls is hidden, so these move down and leave the marble free.
+  const controls = document.querySelector('.play') as HTMLElement;
+  const room = main.offsetHeight - Number.parseFloat(getComputedStyle(main).paddingBottom);
+  const down = room - controls.offsetTop - controls.offsetHeight;
+  document.documentElement.style.setProperty('--down', `${down}px`);
   poster.show();
 }
 window.addEventListener('resize', layout);
@@ -415,7 +455,6 @@ const applyCalm = () => {
 calm.addEventListener('change', applyCalm);
 
 document.addEventListener('visibilitychange', () => {
-  tell({ type: 'pause', paused: document.hidden });
   if (document.hidden && sound.enabled) $('sound').click();
 });
 
@@ -431,4 +470,4 @@ document.fonts.addEventListener('loadingdone', () => poster.show());
 grow();
 
 // For measuring and filming, see scripts/.
-Object.assign(window, { marbleduct: { stage, drop, isPlayable: () => playable } });
+Object.assign(window, { marbleduct: { stage, drop: play, isPlayable: () => playable } });

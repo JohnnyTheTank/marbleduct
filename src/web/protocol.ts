@@ -78,28 +78,30 @@ export type PhysicsRequest =
   | { type: 'load'; mesh: MeshData; run: RunSummary }
   | { type: 'drop'; count: number; every: number }
   | { type: 'clear' }
-  | { type: 'pause'; paused: boolean };
+  /** The page shows the moment `now` and wants everything up to `until`, both in ms. */
+  | { type: 'advance'; now: number; until: number };
 
 /** Numbers per marble and frame: id, x, y, z, quaternion, size. */
 export const STRIDE = 9;
 
 export interface PhysicsFrame {
-  /** Moment in ms since the epoch this state is meant for. */
+  /** Moment on the page's clock this state is meant for, in ms. */
   at: number;
+  /** Running number. */
+  n: number;
   count: number;
   data: Float32Array;
   /** Direction of every flipper in radians. */
   turns: number[];
+  /** Strength of the hits since the state before, 0 to 1. */
+  hits: number[];
+  /** Sum of the rolling speeds in m/s. */
+  rolling: number;
 }
 
 export interface PhysicsMessage {
   type: 'frames';
+  /** Counts how often marbles were cleared away or a new run was loaded. */
   run: number;
   frames: PhysicsFrame[];
-  /** Strength of the hits since the last message, 0 to 1. */
-  hits: number[];
-  /** Sum of the rolling speeds in m/s. */
-  rolling: number;
-  arrived: number;
-  spilled: number;
 }
