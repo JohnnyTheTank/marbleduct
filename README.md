@@ -96,7 +96,8 @@ The page speaks English and German, works with keyboard and touch, and respects 
 Two walls, 15 % infill, 0.2 mm layers, no supports. PLA is fine.
 
 These runs were sliced with Bambu Studio's standard profile, without a warning. Page and command line
-estimate weight and time of every run; on nine sliced ones the weight was within 2 %.
+estimate weight and time of every run. The formula was fitted to nine sliced runs; on two it had never seen it
+was within 2 % for the weight and 5 % for the time.
 
 | Word         | Size               | Printer | Time       | Filament |
 | ------------ | ------------------ | ------- | ---------- | -------- |
