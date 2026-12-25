@@ -1,9 +1,10 @@
 /**
  * Generates many runs in parallel and reports how often the first plan holds up.
  * npx tsx scripts/batch.ts <count> [sizes] [--from=0] [--mode=parts|stripes|mixed] [--colours=3]
- *   [--base] [--bed=256] [--workers=8] [--json=file] [-v]
+ *   [--base] [--bed=256] [--workers=8] [--log=file] [-v]
+ * The log gets a line of JSON for every run. What is in it already is not done again.
  */
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 
@@ -24,9 +25,20 @@ const jobs = Array.from({ length: count }, (_, i) =>
 ).flat();
 const total = jobs.length;
 const workers = Number(process.argv.find((a) => a.startsWith('--workers='))?.slice(10) ?? 8);
-const results: any[] = [];
+const log = flag('log');
+const results: any[] =
+  log && existsSync(log)
+    ? readFileSync(log, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : [];
+const done = new Set(results.map((r) => `${r.seed}/${r.size}`));
+for (let i = jobs.length - 1; i >= 0; i--)
+  if (done.has(`${jobs[i].seed}/${jobs[i].size}`)) jobs.splice(i, 1);
 const t0 = performance.now();
 await new Promise<void>((resolve) => {
+  if (jobs.length === 0) return resolve();
   for (let w = 0; w < Math.min(availableParallelism() - 2, workers); w++) {
     const worker = new Worker(new URL('./batch-worker.ts', import.meta.url), {
       execArgv: ['--import', 'tsx'],
@@ -38,6 +50,7 @@ await new Promise<void>((resolve) => {
     };
     worker.on('message', (r) => {
       results.push(r);
+      if (log) appendFileSync(log, `${JSON.stringify(r)}\n`);
       next();
       if (results.length === total) resolve();
     });
@@ -84,6 +97,8 @@ for (const size of sizes) {
     mean(ok.map((r) => r.parts)).toFixed(1),
     'prints',
     mean(ok.map((r) => r.prints)).toFixed(1),
+    'misfits',
+    ok.filter((r) => r.misfits.length > 0).length,
     'too large',
     ok.filter((r) => r.large > 0).length,
     'ms',
@@ -91,8 +106,11 @@ for (const size of sizes) {
   );
 }
 if (process.argv.includes('-v'))
-  for (const r of results.filter((r) => r.rejections.length || !r.ok))
-    console.log(r.size, r.seed, r.ok ? '' : r.error, r.rejections.join(' / '));
-const json = flag('json');
-if (json) writeFileSync(json, JSON.stringify(results));
+  for (const r of results.filter((r) => r.rejections.length || r.misfits?.length || !r.ok))
+    console.log(
+      r.size,
+      r.seed,
+      r.ok ? '' : r.error,
+      [...r.rejections, ...(r.misfits ?? [])].join(' / '),
+    );
 console.log(((performance.now() - t0) / 1000).toFixed(1), 's');

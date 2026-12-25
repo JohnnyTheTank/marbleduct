@@ -1,6 +1,6 @@
 import { soften } from './edges.ts';
 import { fromMesh, type MeshData, toMesh } from './geometry.ts';
-import type { ManifoldToplevel } from './kernel.ts';
+import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import { flawsOf, withoutLumps } from './parts.ts';
 import { checkPrint, type Floating } from './printcheck.ts';
 import type { RunResult } from './sim.ts';
@@ -39,6 +39,22 @@ const FLAT = 0.03;
 /** How much of a body hangs in the air for a moment, in mm. */
 const heightOf = (spots: readonly Floating[]) => spots.reduce((sum, f) => sum + f.height, 0);
 
+/** Whatever is smaller than this and has come off is no part of anything, in mm³. */
+const CRUMB = 20;
+
+/** The body without its crumbs, or nothing if it has come apart. */
+function inOnePiece(body: Manifold): Manifold | null {
+  const pieces = body.decompose();
+  if (pieces.length > 1) body.delete();
+  else for (const p of pieces) p.delete();
+  if (pieces.length < 2) return body;
+  const [large, crumbs] = [true, false].map((is) =>
+    pieces.filter((p) => p.volume() > CRUMB === is),
+  );
+  for (const p of large.length === 1 ? crumbs : pieces) p.delete();
+  return large.length === 1 ? large[0] : null;
+}
+
 /** Takes the sharpness off, but not where something would hang in the air afterwards. */
 export function softened(k: ManifoldToplevel, mesh: MeshData, width: number): Softened {
   const solid = fromMesh(k, mesh);
@@ -54,7 +70,8 @@ export function softened(k: ManifoldToplevel, mesh: MeshData, width: number): So
     // Ceilings that are almost level begin with a scrap of a layer that nothing holds.
     let scraps = checkPrint(out, undefined, SPECK).floating;
     for (let round = 0; round < 2 && scraps.length > 0; round++) {
-      const planed = withoutLumps(k, result, scraps);
+      const cut = withoutLumps(k, result, scraps);
+      const planed = cut && inOnePiece(cut);
       if (!planed) break;
       const mesh = toMesh(planed);
       const left = checkPrint(mesh, undefined, SPECK).floating;

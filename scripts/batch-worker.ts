@@ -1,9 +1,11 @@
 import { parentPort } from 'node:worker_threads';
 import { generate, type Stage } from '../src/core/generate.ts';
+import { loadKernel } from '../src/core/kernel.ts';
 import { MAKING, type Mode } from '../src/core/make.ts';
 import { paint } from '../src/core/paint.ts';
 import type { SizeId } from '../src/core/params.ts';
 import { printsOf } from '../src/core/prints.ts';
+import { fitErrors } from '../test/fit.ts';
 
 const HEXES = [
   '#ffffff',
@@ -59,6 +61,8 @@ parentPort?.on('message', async ({ seed, size, mode, colours, base, bed }: Job) 
     const ms = performance.now() - t0;
     const prints = printsOf(run.bodies, share(run.zones), making, colours);
     run.maker.free();
+    // Whether the parts are whole, fit into each other and come off again.
+    const misfits = mode === 'parts' ? fitErrors(await loadKernel(), run.bodies) : [];
     parentPort?.postMessage({
       seed,
       size,
@@ -68,6 +72,7 @@ parentPort?.on('message', async ({ seed, size, mode, colours, base, bed }: Job) 
       ms,
       parts: run.bodies.length,
       prints: prints.length,
+      misfits,
       large: prints.filter((p) => !p.fits).length,
       length: run.plan.length,
       time: run.report.trials[0].result.time,

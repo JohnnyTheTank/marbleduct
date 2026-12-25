@@ -58,15 +58,16 @@ function guides(
   guard = false,
 ): Manifold[] {
   const { track: t } = plan;
-  const near: Sample[] = [];
+  const along = (us: number[]): Sample[] =>
+    us.flatMap((u) => {
+      const s = at.s + u;
+      const i = line.findIndex((p) => p.s >= s);
+      return i > 0 && line[i].s - line[i - 1].s > 1e-6 ? [between(line[i - 1], line[i], s)] : [];
+    });
   // The lower part begins a little before the seam.
-  const more = guard ? gap : 0;
-  for (const u of [-JOINT.reach - more, -2.5, -0.7, -OVERLAP, 2, JOINT.root + more]) {
-    const s = at.s + u;
-    const i = line.findIndex((p) => p.s >= s);
-    if (i > 0 && line[i].s - line[i - 1].s > 1e-6) near.push(between(line[i - 1], line[i], s));
-  }
-  if (near.length < 6) return [];
+  const stops = [-JOINT.reach, -2.5, -0.7, -OVERLAP, 2, JOINT.root];
+  const near = along(stops);
+  if (near.length < stops.length) return [];
   const outer = t.ro + gap + JOINT.cheek;
   const low = t.ro * (1 - Math.SQRT2) - 0.6;
   const top = 6.2;
@@ -92,7 +93,8 @@ function guides(
       [inner, top],
     ];
   };
-  // Beside a bowl that the channel runs into, there is no wall to stand on.
+  // Beside a bowl that the channel runs into, there is no wall to stand on. What is a guide and what
+  // is kept free for it must agree on that, so both of them ask at the same places.
   const bowls = plan.pieces.flatMap((p) => p.funnel ?? []);
   const sides = [1, -1].filter((side) =>
     near.every((p) =>
@@ -102,10 +104,12 @@ function guides(
       }),
     ),
   );
+  const [first, last] = [stops[0] - gap, stops[stops.length - 1] + gap];
+  const path = guard ? along([first, ...stops, last]) : near;
   return sides.map((side) =>
     sweep(
       k,
-      near,
+      path,
       (p) => {
         const ring = profile(p);
         return side > 0 ? ring : ring.map(([v, z]): V2 => [-v, z]).reverse();
@@ -230,9 +234,12 @@ export class Cutter {
     });
   }
 
-  private upperFoot(s: number): Manifold {
-    return this.keep(`${s}/upper`, () => [
-      standing(this.k, this.arena, footPlate(false), seamAt(this.plan, s).at, JOINT.height),
+  /** What the upper part of a seam stands on, and what that keeps later parts from. */
+  private upperFoot(s: number, guard = false): Manifold {
+    const { at } = seamAt(this.plan, s);
+    const gap = guard ? this.options.gap : 0;
+    return this.keep(`${s}/upper/${guard}`, () => [
+      standing(this.k, this.arena, footPlate(false), at, JOINT.height, gap),
     ]);
   }
 
@@ -246,6 +253,7 @@ export class Cutter {
       ...(i > 0 ? [this.taken(zones, ends, i - 1)] : []),
       this.claimed(zones[i], this.options.gap),
       ...(ends[i] ? [this.joint(zones[i].from, true)] : []),
+      ...(i > 0 && ends[i - 1] ? [this.upperFoot(zones[i - 1].from, true)] : []),
     ]);
   }
 

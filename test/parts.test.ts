@@ -67,6 +67,19 @@ describe.each<[string, SizeId, Partial<Making>]>([
   });
 });
 
+describe.each<[string, SizeId, string]>([
+  ['seed 150', 'm', 'guides beside a bowl that a later part comes close to'],
+  ['seed 141', 'l', 'a foot that reaches into the room of a later part'],
+  ['seed 47', 's', 'a pit with walls that lean inwards'],
+])('%s in size %s', (word, size, what) => {
+  it(`fits together in spite of ${what}`, async () => {
+    const run = await generate(word, { size, colours: paintAll(word) });
+    expect(run.bodies.filter((b) => b.kind === 'part').length).toBeGreaterThan(1);
+    expect(fitErrors(k, run.bodies)).toEqual([]);
+    run.maker.free();
+  }, 60_000);
+});
+
 describe('making something else of the same run', () => {
   const word = 'Rom';
   let run: MarbleRun;

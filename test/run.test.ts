@@ -4,6 +4,7 @@ import { estimate } from '../src/core/estimate.ts';
 import { toStl } from '../src/core/export.ts';
 import { type Order, printFile } from '../src/core/files.ts';
 import { generate, type MarbleRun } from '../src/core/generate.ts';
+import { toMesh } from '../src/core/geometry.ts';
 import { titlesOf } from '../src/core/guide.ts';
 import { loadKernel } from '../src/core/kernel.ts';
 import { MAKING, type Making, standing } from '../src/core/make.ts';
@@ -144,6 +145,19 @@ describe('print check', () => {
   it('notices parts that start in mid-air', () => {
     const { floating } = checkPrint(join(box(0, 0, 0, 20, 20, 5), box(5, 5, 9, 9, 9, 14)));
     expect(floating.length).toBeGreaterThan(0);
+  });
+
+  it('does not take a pit under a leaning wall for something in mid-air', async () => {
+    const k = await loadKernel();
+    for (const lean of [-10, 10]) {
+      const corners = [0, 1].flatMap((x) => [0, 1].map((y) => [x, y] as const));
+      const pit = k.Manifold.hull([
+        ...corners.map(([x, y]): [number, number, number] => [x, y, 2]),
+        ...corners.map(([x, y]): [number, number, number] => [x + lean, y, 12]),
+      ]);
+      const block = k.Manifold.cube([40, 40, 11]).translate(-20, -20, 0).subtract(pit);
+      expect(checkPrint(toMesh(block)).floating).toEqual([]);
+    }
   });
 });
 

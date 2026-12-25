@@ -1,4 +1,4 @@
-import { PI, sin } from './dmath.ts';
+import { atan2, PI, sin } from './dmath.ts';
 import type { MeshData } from './geometry.ts';
 
 export interface Floating {
@@ -28,8 +28,9 @@ export function checkPrint(mesh: MeshData, maxAngle = 50, layer = LAYER): PrintC
   const area: number[] = [];
   let overhang = 0;
   const n = v.length / 3;
-  // Sum of the face normals around a vertex: a low point only starts in mid-air when it faces down,
-  // the bottom of a bowl faces up.
+  // Which way a vertex faces: a low point only starts in mid-air when it faces down, the bottom of a
+  // bowl faces up. The faces around it count by their angle there. Counted by their area, a pit with
+  // large walls that lean inwards would face down.
   const facing = new Float64Array(n);
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i];
@@ -54,9 +55,17 @@ export function checkPrint(mesh: MeshData, maxAngle = 50, layer = LAYER): PrintC
       flat.push(i);
       area.push(len / 2);
     }
-    facing[a] += nz;
-    facing[b] += nz;
-    facing[c] += nz;
+    // A needle has no direction of its own.
+    const uu = ux * ux + uy * uy + uz * uz;
+    const ww = wx * wx + wy * wy + wz * wz;
+    const uw = ux * wx + uy * wy + uz * wz;
+    if (len <= 1e-4 * Math.max(uu, ww)) continue;
+    const up = nz / len;
+    const atA = atan2(len, uw);
+    const atB = atan2(len, uu - uw);
+    facing[a] += up * atA;
+    facing[b] += up * atB;
+    facing[c] += up * (PI - atA - atB);
   }
   const floating = findFloating(mesh, facing, bed, layer);
 
