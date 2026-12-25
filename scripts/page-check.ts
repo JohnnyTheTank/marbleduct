@@ -389,6 +389,75 @@ async function workshop() {
 }
 
 /** Everything at the wrong moment: settings while a run grows, stop while its parts are exchanged. */
+/** No marble rolls before the whole run is there with every part in its place. */
+async function patient() {
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  // As text: the loader puts names into functions that the page does not know.
+  await page.evaluate(`(() => {
+    window.seen = { early: 0, first: 0, moving: false };
+    const watch = () => {
+      const { summary, pieces, growing, arrangement, stats } = window.marbleduct.stage;
+      const ready = summary && !growing && !arrangement && !pieces.moving;
+      if (!ready) window.seen.moving = true;
+      if (stats.marbles > 0) {
+        if (!ready) window.seen.early++;
+        window.seen.first ||= performance.now();
+      }
+      requestAnimationFrame(watch);
+    };
+    watch();
+  })()`);
+  /** Does something and tells whether marbles came, and whether any of them was too early. */
+  const after = async (act: () => Promise<unknown>, wait = 6000) => {
+    await page.evaluate(() => {
+      (window as any).seen = { early: 0, first: 0, moving: false };
+    });
+    await act();
+    const came = await page
+      .waitForFunction(() => (window as any).seen.first > 0, null, { timeout: wait })
+      .then(() => true)
+      .catch(() => false);
+    const seen = await page.evaluate(() => (window as any).seen);
+    return { came, ...seen } as { came: boolean; early: number; moving: boolean };
+  };
+  /** Presses several things within the same moment. */
+  const press = (...selectors: string[]) =>
+    page.evaluate((all) => {
+      for (const s of all) (document.querySelector(s) as HTMLElement).click();
+    }, selectors);
+  const apart = async () => {
+    await press('#stop', 'input[value=apart]');
+    await page.waitForTimeout(1500);
+  };
+  const good = (s: { came: boolean; early: number; moving: boolean }) =>
+    s.came && s.early === 0 && s.moving;
+
+  const start = await after(() => playable(page), 60_000);
+  check('the first marble waits until the run has grown', good(start), start);
+  for (const button of ['drop', 'rain', 'ride', 'restart']) {
+    await apart();
+    const s = await after(() => press('input[value=whole]', `#${button}`));
+    check(`${button} waits until the parts have come together`, good(s), s);
+  }
+  await apart();
+  const swapped = await after(() => press('#drop', '#mix', '#workshop-open', '[data-key=count-5]'));
+  check('even if new parts arrive on the way', good(swapped), swapped);
+  await apart();
+  const stopped = await after(() => press('#drop', '#stop'), 2500);
+  check('and stop calls it off', !stopped.came, stopped);
+
+  await page.evaluate(() => {
+    location.hash = '#w=Pisa&s=s&v=apart';
+  });
+  await page.waitForTimeout(500);
+  const linked = await after(() => playable(page), 3000);
+  check('no marble rolls while the run is apart', !linked.came, linked);
+  const whole = await after(() => press('input[value=whole]'));
+  check('they come by themselves once it is whole', good(whole), whole);
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
 async function nimble() {
   const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
   const at = (key: string) => page.locator(`[data-key="${key}"]`);
@@ -742,7 +811,7 @@ async function phone(width: number, height: number, locale = 'en-US') {
 const GROUPS: Record<string, (() => Promise<void>)[]> = {
   visit: [desktop, keyboard],
   play: [hasty, rough, controls],
-  workshop: [views, workshop, nimble],
+  workshop: [views, patient, workshop, nimble],
   offline: [
     () => offline('the geometry kernel', /manifold.*\.wasm/, true),
     () => offline('the generator', /generator\.worker/, false),

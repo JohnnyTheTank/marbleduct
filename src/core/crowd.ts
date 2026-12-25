@@ -98,9 +98,9 @@ export class Crowd {
   advance(steps: number): void {
     const dt = SIM_DT * steps;
     this.sinceDrop += dt;
-    const due =
-      this.urgent > 0 ? AT_ONCE : this.waiting > 0 ? this.every : Number.POSITIVE_INFINITY;
-    if (this.sinceDrop >= due && !(this.polite && this.hopperFull())) {
+    const wanted = this.urgent > 0 || this.waiting > 0;
+    const due = this.urgent > 0 ? AT_ONCE : this.every;
+    if (wanted && this.sinceDrop >= due && !(this.polite && this.hopperFull())) {
       if (this.urgent > 0) this.urgent--;
       else this.waiting--;
       const a = this.nextId * 2.4;

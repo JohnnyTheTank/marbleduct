@@ -233,24 +233,43 @@ function showViews(): void {
   if ($('views').offsetHeight !== offsetHeight) layout();
 }
 
-/** What waits until the run is put together again. */
+/** What waits until the run is there with every part in its place. */
 let afterwards: (() => void) | null = null;
+/** The first marbles of a run come by themselves, as soon as it can be seen in one piece. */
+let greeted = false;
+const GREETING = { count: 3, every: 0.55 };
+/** Between the last part and the first marble there is a moment to look at the run, in ms. */
+const MOMENT = 350;
 
-/** Shows the run the way it was chosen, as soon as that is possible. True if that takes a while. */
-function present(how: { seconds?: number; soft?: boolean } = {}): boolean {
-  if (!grown) return false;
-  const able = possible().includes(view.kind);
-  if (!able || view.kind === 'whole') {
-    return stage.arrange(null, how);
-  }
-  // The beds of the last wish stay until the new ones are known.
-  if (view.kind === 'beds' && !prints) return false;
-  const next = arrange(view, bodies, prints ?? [], look.making.bed, steps(), stage.wide);
-  const seconds = view.kind === 'build' ? 0.8 : 1.2;
-  return stage.arrange(next, { seconds, ...how, flat: view.kind === 'beds' });
+/** Lets go what waited for the run to be put together. */
+function assembled(): void {
+  if (!playable || !stage.together) return;
+  if (!greeted) afterwards ??= () => play(GREETING.count, GREETING.every);
+  if (!afterwards) return;
+  setTimeout(() => {
+    if (!playable || !stage.together) return;
+    const next = afterwards;
+    afterwards = null;
+    next?.();
+  }, MOMENT);
 }
 
-function changeView(next: View, dragged = false): boolean {
+/** Shows the run the way it was chosen, as soon as that is possible. */
+function present(how: { seconds?: number; soft?: boolean } = {}): void {
+  if (!grown) return;
+  const able = possible().includes(view.kind);
+  if (!able || view.kind === 'whole') {
+    stage.arrange(null, how);
+    return;
+  }
+  // The beds of the last wish stay until the new ones are known.
+  if (view.kind === 'beds' && !prints) return;
+  const next = arrange(view, bodies, prints ?? [], look.making.bed, steps(), stage.wide);
+  const seconds = view.kind === 'build' ? 0.8 : 1.2;
+  stage.arrange(next, { seconds, ...how, flat: view.kind === 'beds' });
+}
+
+function changeView(next: View, dragged = false): void {
   const leaving = view.kind === 'whole' && next.kind !== 'whole';
   view = next;
   if (leaving) {
@@ -258,11 +277,10 @@ function changeView(next: View, dragged = false): boolean {
     sweep();
   }
   afterwards = null;
-  const moving = present(dragged ? { seconds: 0.35, soft: true } : {});
+  present(dragged ? { seconds: 0.35, soft: true } : {});
   showViews();
   writeAddress();
   layout();
-  return moving;
 }
 
 function setPlayable(on: boolean): void {
@@ -290,11 +308,11 @@ let last = { count: 1, every: 0.12, along: false };
 
 function play(count = 1, every = 0.12, along = false): void {
   if (!playable) return;
-  if (view.kind !== 'whole') {
-    // No marble without a run: it is put together first.
-    const moving = changeView({ ...view, kind: 'whole' });
+  greeted = true;
+  // No marble without a run: it is put together first.
+  if (view.kind !== 'whole') changeView({ ...view, kind: 'whole' });
+  if (!stage.together) {
     afterwards = () => play(count, every, along);
-    if (!moving) assembled();
     return;
   }
   last = { count, every, along };
@@ -342,6 +360,7 @@ function grow(given = false): boolean {
   notice = null;
   held = null;
   afterwards = null;
+  greeted = false;
   hint = false;
   proven = false;
   grown = false;
@@ -381,7 +400,7 @@ function start(): void {
   exporting = false;
   refresh();
   report(describe);
-  if (view.kind === 'whole') play(3, 0.55);
+  assembled();
 }
 
 /** Asks for the same run in other colours or for another way to print it. */
@@ -408,6 +427,8 @@ function install(made: Made): void {
   const floor = Math.min(0, ...bodies.map((b) => b.min[2]));
   stage.swap(made.pieces, floor);
   present({ seconds: 0 });
+  // The old parts may have been on their way back when the new ones took their places.
+  assembled();
 }
 
 function save(name: string, data: Blob): void {
@@ -541,11 +562,6 @@ stage.onGrown = () => {
   start();
 };
 
-function assembled(): void {
-  const next = afterwards;
-  afterwards = null;
-  next?.();
-}
 stage.onArranged = assembled;
 viewBar.onChange = changeView;
 
@@ -557,6 +573,7 @@ $('ride').addEventListener('click', () => {
 });
 $('pause').addEventListener('click', () => setPaused(!stage.paused));
 $('stop').addEventListener('click', () => {
+  afterwards = null;
   setPaused(false);
   sweep();
   stage.endRide();

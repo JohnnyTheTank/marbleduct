@@ -506,14 +506,20 @@ export class Stage {
     this.ground.scale.setScalar(4 * (radius + height));
   }
 
+  /** Whether the whole run is there, with every piece in its place. */
+  get together(): boolean {
+    const { summary, pending, growing, arrangement, pieces } = this;
+    return summary !== null && !pending && !growing && !arrangement && !pieces.moving;
+  }
+
   /**
    * Moves the pieces somewhere else and the camera to where all of them can be seen. `null` puts the
-   * run together again. Without `seconds` it is done at once, with `soft` it follows a hand. Returns
-   * whether something is on its way now, `onArranged` tells when it has arrived.
+   * run together again. Without `seconds` it is done at once, with `soft` it follows a hand.
+   * `onArranged` tells when everything has arrived.
    */
-  arrange(next: Arrangement | null, { seconds = 1.2, soft = false, flat = false } = {}): boolean {
-    if (!this.summary) return false;
-    if (!next && !this.arrangement) return false;
+  arrange(next: Arrangement | null, { seconds = 1.2, soft = false, flat = false } = {}): void {
+    if (!this.summary) return;
+    if (!next && !this.arrangement) return;
     const before = this.arrangement ?? next;
     const target = next ?? {
       poses: before?.poses.map(() => STILL) ?? [],
@@ -537,9 +543,8 @@ export class Stage {
 
     this.scope = away && next ? this.scopeOf(next, flat) : this.home;
     this.travel(time, away ? 1 : 0);
-    if (time === 0) this.onArranged?.();
     this.sunDirty = true;
-    return time > 0;
+    if (time === 0) this.onArranged?.();
   }
 
   /** Takes the camera from where it is to where it shows its scope best. */

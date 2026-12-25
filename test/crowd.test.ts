@@ -31,6 +31,14 @@ describe('the rain', () => {
     return crowd;
   };
 
+  it('does not begin before somebody asks for it', () => {
+    const crowd = rain();
+    crowd.waiting = 0;
+    expect(feed(crowd, 3)).toEqual([]);
+    crowd.waiting = 2;
+    expect(feed(crowd, 3)).toHaveLength(2);
+  });
+
   it('lets the marbles fall one by one', () => {
     const fell = feed(rain(), 6);
     const gaps = fell.slice(1).map((t, i) => t - fell[i]);
