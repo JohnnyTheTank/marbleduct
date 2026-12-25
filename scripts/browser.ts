@@ -11,6 +11,8 @@ export interface OpenOptions {
   headless?: boolean;
   args?: string[];
   reducedMotion?: boolean;
+  /** Runs before the page is opened, to get between it and the network. */
+  prepare?: (page: Page) => Promise<void>;
 }
 
 export async function openPage(options: OpenOptions = {}) {
@@ -35,6 +37,7 @@ export async function openPage(options: OpenOptions = {}) {
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`);
   });
   page.on('pageerror', (e) => problems.push(`exception: ${e.message}`));
+  await options.prepare?.(page);
   await page.goto(`http://127.0.0.1:${port}/${hash}`);
   return {
     page,

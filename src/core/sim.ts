@@ -23,6 +23,10 @@ export function loadPhysics(): Promise<void> {
     RAPIER = module.default;
     return RAPIER.init();
   });
+  // A failed download must not stay failed for good.
+  ready.catch(() => {
+    ready = null;
+  });
   return ready;
 }
 

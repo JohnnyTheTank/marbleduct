@@ -7,7 +7,7 @@ import { park } from './parking.ts';
 import { planRun } from './planner.ts';
 import { checkPrint, type PrintCheck } from './printcheck.ts';
 import { normalizeSeed } from './rng.ts';
-import { buildSign } from './sign.ts';
+import { buildSign, missingLetters } from './sign.ts';
 import { loadPhysics, type RunResult } from './sim.ts';
 import { type StressReport, stressTest, type TrialId } from './stress.ts';
 import type { Plan } from './types.ts';
@@ -24,6 +24,9 @@ export interface GenerateOptions {
 }
 
 export class CancelledError extends Error {}
+
+/** All plans for a word were thrown away. Every other error means that something is broken. */
+export class NoRunError extends Error {}
 
 /** What is printed: the run with its desk, the letters on it, and the flipper of the switch. */
 export interface Parts {
@@ -48,6 +51,8 @@ export interface MarbleRun {
   parts: Parts;
   check: PrintCheck;
   report: StressReport;
+  /** Characters that the letters on the desk had to leave out. */
+  missing: string[];
   /** Plans that were thrown away before this one. */
   rejected: number;
 }
@@ -63,7 +68,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
   };
   const [k] = await Promise.all([loadKernel(kernelUrl), loadPhysics()]);
   const seed = normalizeSeed(word) || 'marbleduct';
-  const text = word.trim().replace(/\s+/g, ' ').slice(0, 40);
+  const text = [...word.trim().replace(/\s+/g, ' ')].slice(0, 40).join('');
   const track = trackSpec(marble);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const plan = planRun(seed, SIZES[size], track, attempt);
@@ -81,11 +86,14 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
     for (;;) {
       const bare = buildRun(k, plan, { solid: filled });
       const run = sign ? bare.add(sign.desk) : bare;
-      const whole = sign ? run.add(sign.letters) : run;
+      // Letters and hollows share their faces, so the whole is made of the plain desk instead.
+      const plain = sign ? bare.add(sign.block) : bare;
+      const whole = sign ? plain.add(sign.letters) : bare;
       parts = { run: toMesh(run), letters: sign ? toMesh(sign.letters) : null, flipper: null };
       solid = describe(whole);
-      for (const m of new Set([bare, run, whole])) m.delete();
-      check = checkPrint(solid.mesh);
+      // The letters stand on the desk. Checking them would only find the seams of the font.
+      check = checkPrint(toMesh(plain));
+      for (const m of new Set([bare, run, plain, whole])) m.delete();
       bad = check.floating.filter((f) => f.height > MAX_FLOATING);
       if (bad.length === 0 || repairs === 3) break;
       filled.push(...bad);
@@ -93,6 +101,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
     }
     sign?.desk.delete();
     sign?.letters.delete();
+    sign?.block.delete();
     onStage?.({ id: 'checked', check, repairs });
     if (bad.length > 0) {
       onStage?.({ id: 'rejected', reason: 'floating' });
@@ -126,7 +135,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
       continue;
     }
     onStage?.({ id: 'proven', report });
-    return { plan, solid, parts, check, report, rejected: attempt };
+    return { plan, solid, parts, check, report, missing: missingLetters(text), rejected: attempt };
   }
-  throw new Error(`No run found for "${word}" after ${MAX_ATTEMPTS} plans.`);
+  throw new NoRunError(`No run found for "${word}" after ${MAX_ATTEMPTS} plans.`);
 }

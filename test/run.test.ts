@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { exportParts, fileName, to3mf, toStl } from '../src/core/export.ts';
 import { generate, type MarbleRun } from '../src/core/generate.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
+import { missingLetters } from '../src/core/sign.ts';
 import { rollMarble } from '../src/core/sim.ts';
 import { TRIALS } from '../src/core/stress.ts';
 import { box, join, openEdges } from './shapes.ts';
@@ -40,6 +41,20 @@ describe('a finished run', () => {
     const plug = box(q.x - 9, q.y - 9, q.z - 9, q.x + 9, q.y + 9, q.z + 9);
     const { outcome } = rollMarble(join(run.solid.mesh, plug), run.plan);
     expect(outcome).not.toBe('finished');
+  });
+});
+
+describe('the sign', () => {
+  // The seams between these letters once passed for parts that start in mid-air.
+  it('never gets a run rejected', async () => {
+    const run = await generate('MERRY CHRISTMAS EVERYONE', { size: 's' });
+    expect(run.rejected).toBe(0);
+    expect(run.missing).toEqual([]);
+  });
+
+  it('tells which letters the font lacks', () => {
+    expect(missingLetters('I ♥ Kyōto, 東京 ♥')).toEqual(['♥', '東', '京']);
+    expect(missingLetters('Grüße, Zoë & Ærøskøbing!')).toEqual([]);
   });
 });
 
@@ -134,6 +149,9 @@ describe('STL and names', () => {
   it('makes safe file names', () => {
     expect(fileName(WORD, 'l')).toBe('marbleduct-grusse-kusse-3-l');
     expect(fileName('../../etc/passwd', 's')).toBe('marbleduct-etc-passwd-s');
-    expect(fileName('🎉', 'm')).toBe('marbleduct-run-m');
+    expect(fileName('Анна', 'm')).toBe('marbleduct-анна-m');
+    expect(fileName('🎉', 'm')).toBe('marbleduct-1f389-m');
+    expect(fileName('Kyōto', 's', 14)).toBe('marbleduct-kyoto-s-14mm');
+    expect(fileName('x'.repeat(300), 's')).toHaveLength('marbleduct--s'.length + 40);
   });
 });

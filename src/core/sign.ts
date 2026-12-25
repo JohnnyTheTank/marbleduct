@@ -16,6 +16,13 @@ const SUNK = 0.8;
 const TOE = 1.2;
 const MARGIN = 5;
 
+/** Characters of a text that the font cannot write, each once. */
+export function missingLetters(text: string): string[] {
+  const marks = /^[\s\p{Cf}\p{M}]$/u;
+  const missing = [...text.normalize('NFC')].filter((c) => !GLYPHS[c] && !marks.test(c));
+  return [...new Set(missing)];
+}
+
 /** Outlines of a text, in units of the font size, with the baseline at 0. */
 export function outlines(text: string): { polygons: V2[][]; width: number } {
   const polygons: V2[][] = [];
@@ -56,8 +63,11 @@ function bezier(points: V2[], t: number): V2 {
 }
 
 export interface Sign {
+  /** With hollows for the letters. */
   desk: Manifold;
   letters: Manifold;
+  /** The desk without the hollows. */
+  block: Manifold;
 }
 
 /** Builds the sign for a run, or nothing if the font has none of the characters. */
@@ -118,6 +128,6 @@ export function buildSign(k: ManifoldToplevel, plan: Plan, text: string): Sign |
   const desk = block.subtract(letters);
   for (const m of [section, scaled, placed, profile]) m.delete();
   for (const m of [flat, lowered, tilted, bar, upright, wedge]) m.delete();
-  for (const m of [bridge, bridged, bowl, hollow, joint, block]) m.delete();
-  return { desk, letters };
+  for (const m of [bridge, bridged, bowl, hollow, joint]) m.delete();
+  return { desk, letters, block };
 }

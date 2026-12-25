@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   type ExportInfo,
@@ -21,7 +22,7 @@ Grows a marble run from a word, proves it with a physics simulation and writes a
 
   -s, --size <s|m|l>    largest footprint: 172, 208 or 244 mm (default: m)
   -b, --marble <mm>     marble diameter, 12 to 20 (default: 16)
-  -o, --out <file>      output file, .3mf or .stl (default: marbleduct-<word>-<size>.3mf)
+  -o, --out <file>      output file, .3mf or .stl (default: named after the word)
       --json            print the report as JSON
       --test-piece      only the switch, to see whether its flipper turns on your printer
   -h, --help            show this help
@@ -31,6 +32,11 @@ function fail(message: string): never {
   console.error(message);
   process.exit(1);
 }
+
+/** Whatever goes wrong is told in one line. */
+const orFail = (error: unknown): never => fail(error instanceof Error ? error.message : `${error}`);
+process.on('uncaughtException', orFail);
+process.on('unhandledRejection', orFail);
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -48,13 +54,15 @@ if (values.help || (!word && !values['test-piece'])) {
   console.log(HELP);
   process.exit(values.help ? 0 : 1);
 }
-if (!(values.size in SIZES)) fail(`Unknown size "${values.size}". Use s, m or l.`);
+if (!Object.hasOwn(SIZES, values.size)) fail(`Unknown size "${values.size}". Use s, m or l.`);
 const size = values.size as SizeId;
 const marble = Number(values.marble);
 if (!(marble >= 12 && marble <= 20)) fail('The marble has to be between 12 and 20 mm.');
-const name = values['test-piece'] ? testPieceInfo(marble).name : fileName(word, size);
+const name = values['test-piece'] ? testPieceInfo(marble).name : fileName(word, size, marble);
 const out = values.out ?? `${name}.3mf`;
 if (!/\.(3mf|stl)$/i.test(out)) fail('The output file has to end in .3mf or .stl.');
+const folder = statSync(dirname(out), { throwIfNoEntry: false });
+if (!folder?.isDirectory()) fail(`There is no folder "${dirname(out)}".`);
 
 const COLORS: [string, string] = ['#F2B632', '#1F3FA8'];
 const write = (parts: ExportPart[], info: ExportInfo) =>
@@ -64,7 +72,7 @@ if (values['test-piece']) {
   const { parts } = await testPiece(marble);
   const info = testPieceInfo(marble);
   write(exportParts(info.word, parts, [COLORS[0], COLORS[0]]), info);
-  console.log(`Wrote    ${out}`);
+  console.log(values.json ? JSON.stringify({ marble, file: out }) : `Wrote    ${out}`);
   process.exit(0);
 }
 
@@ -106,6 +114,7 @@ if (values.json) {
       volume: solid.volume,
       length: run.plan.length,
       pieces: run.plan.pieces.map((p) => p.kind),
+      missing: run.missing,
       trials: run.report.trials.map((t) => ({
         id: t.id,
         outcome: t.result.outcome,
@@ -114,5 +123,7 @@ if (values.json) {
     }),
   );
 } else {
+  if (run.missing.length > 0)
+    console.log(`Left out ${run.missing.join(' ')}, the font has no such letters`);
   console.log(`Wrote    ${out}`);
 }

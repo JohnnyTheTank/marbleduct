@@ -10,5 +10,9 @@ export function loadKernel(locate?: string): Promise<ManifoldToplevel> {
     wasm.setup();
     return wasm;
   });
+  // A failed download must not stay failed for good.
+  kernel.catch(() => {
+    kernel = null;
+  });
   return kernel;
 }

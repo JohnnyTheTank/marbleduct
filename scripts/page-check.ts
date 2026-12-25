@@ -89,6 +89,91 @@ async function keyboard() {
   await close();
 }
 
+/** Things people do faster than the page expects. */
+async function hasty() {
+  const { page, problems, close } = await openPage({ hash: '#w=&s=m' });
+  await playable(page);
+  check('an empty link still shows a run', (await page.inputValue('#input')) === 'marbleduct');
+
+  await page.click('label:has(input[value=s])');
+  await playable(page);
+  const marbles = () => page.evaluate(() => (window as any).marbleduct.stage.marbles ?? -1);
+  await page.waitForFunction(() => (window as any).marbleduct.stage.stats.marbles === 0, null, {
+    timeout: 30_000,
+  });
+  await page.keyboard.press(' ');
+  const rolled = await page
+    .waitForFunction(() => (window as any).marbleduct.stage.stats.marbles > 0, null, {
+      timeout: 5000,
+    })
+    .catch(() => null);
+  check('the space bar drops a marble after a size was chosen', !!rolled, await marbles());
+  await page.keyboard.type('Olga');
+  await page.waitForFunction(() => location.hash.includes('w=Olga'), null, { timeout: 5000 });
+  check('typing works after a size was chosen', true);
+  await playable(page);
+
+  const run = await objects(page, async () => {
+    await page.click('#download');
+    await page.click('label:has(input[value=l])');
+  });
+  check('a download survives a change of size', run.name === 'marbleduct-olga-s.3mf', run);
+  const piece = await objects(page, async () => {
+    await page.evaluate(() => document.getElementById('test-piece')?.click());
+    await page.click('label:has(input[value=m])');
+  });
+  check('so does the test piece', piece.name === 'marbleduct-test-piece-16mm.3mf', piece);
+  await playable(page);
+  check('the hint for the test piece stays', /tilt the piece/.test((await status(page)) ?? ''));
+
+  await page.fill('#input', '');
+  await page.click('label:has(input[value=s])');
+  await playable(page);
+  check('a size without a word keeps the run', (await page.inputValue('#input')) === 'Olga');
+  await page.fill('#input', 'I ♥ Kyōto 東');
+  await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes('♥'));
+  check(
+    'names letters the font lacks',
+    /lacks ♥ 東,/.test((await status(page)) ?? ''),
+    await status(page),
+  );
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
+/** What a visitor sees when a file does not arrive. */
+async function offline(what: string, file: RegExp, comesBack: boolean) {
+  let blocked = 0;
+  let down = true;
+  const { page, close } = await openPage({
+    hash: '#w=offline&s=s',
+    prepare: async (page) => {
+      await page.context().route(file, (route) => {
+        if (!down) return route.continue();
+        blocked++;
+        return route.abort();
+      });
+    },
+  });
+  const told = await page
+    .waitForFunction(
+      () => document.getElementById('status')?.textContent?.startsWith('Something did not load'),
+      null,
+      { timeout: 15_000 },
+    )
+    .catch(() => null);
+  check(`says so when ${what} does not load`, !!told && blocked > 0, [blocked, await status(page)]);
+  if (comesBack) {
+    down = false;
+    await page.fill('#input', 'again');
+    const back = await playable(page).catch(() => null);
+    check(`${what}: the next word tries again`, !!back, await status(page));
+  } else {
+    check(`${what}: no button pretends to work`, await page.locator('#rain').isDisabled());
+  }
+  await close();
+}
+
 async function phone(width: number, height: number, locale = 'en-US') {
   const { page, problems, close } = await openPage({
     hash: '#w=Pont+du+Gard&s=s',
@@ -135,7 +220,12 @@ async function phone(width: number, height: number, locale = 'en-US') {
   await close();
 }
 
-await Promise.all([desktop(), keyboard()]);
+await Promise.all([desktop(), keyboard(), hasty()]);
+await Promise.all([
+  offline('the geometry kernel', /manifold.*\.wasm/, true),
+  offline('the generator', /generator\.worker/, false),
+  offline('the physics engine', /physics\.worker/, false),
+]);
 await Promise.all([phone(390, 844), phone(844, 390), phone(320, 568), phone(1024, 768)]);
 await Promise.all([phone(390, 844, 'de-DE'), phone(844, 390, 'de-DE'), phone(320, 568, 'de-DE')]);
 console.log(failed ? `${failed} failed` : 'All fine');

@@ -38,6 +38,8 @@ const en = {
     'Not sure about your printer? Print the switch on its own first. It shows whether the flipper turns freely and whether your marbles fit.',
   ready:
     '{length} m of track, {size} mm, {volume} cm³. All {marbles} test marbles arrived, the first after {time} s.',
+  missing: 'The font lacks {letters}, so the sign goes without.',
+  broken: 'Something did not load. Check your connection and reload the page.',
   failed: 'No run found for this word. Try another one or a larger size.',
   noWebgl: 'This browser cannot draw the run: it needs WebGL 2.',
   aboutTitle: 'A word, a run, a print',
@@ -89,6 +91,8 @@ const de: typeof en = {
     'Unsicher, ob dein Drucker das schafft? Drucke zuerst nur die Weiche. Daran siehst du, ob der Hebel frei dreht und ob deine Murmeln passen.',
   ready:
     '{length} m Strecke, {size} mm, {volume} cm³. Alle {marbles} Testmurmeln kamen an, die erste nach {time} s.',
+  missing: 'Diese Zeichen fehlen der Schrift und damit dem Schild: {letters}',
+  broken: 'Etwas wurde nicht geladen. Prüfe die Verbindung und lade die Seite neu.',
   failed: 'Für dieses Wort fand sich keine Bahn. Nimm ein anderes oder eine größere Größe.',
   noWebgl: 'Dieser Browser kann die Bahn nicht zeichnen: Er braucht WebGL 2.',
   aboutTitle: 'Ein Wort, eine Bahn, ein Druck',

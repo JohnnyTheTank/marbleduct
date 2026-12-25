@@ -70,7 +70,8 @@ export async function testPiece(marble = 16, kernelUrl?: string): Promise<TestPi
   const [from, to] = [fork.x - 45, fork.x + 3.6 * marble];
   // A window cut in half would leave a part of its arch hanging in the air.
   const whole = buildRun(k, plan, { windows: false });
-  const block = k.Manifold.cube([to - from, 200, 200]).translate([from, -100, -1]);
+  const cube = k.Manifold.cube([to - from, 200, 200]);
+  const block = cube.translate([from, -100, -1]);
   const cut = whole.intersect(block);
   // The bed is centred on the origin.
   const shift = -(from + to) / 2;
@@ -83,7 +84,7 @@ export async function testPiece(marble = 16, kernelUrl?: string): Promise<TestPi
   // A square just large enough for both keeps the flipper next to the piece.
   const at = park(run, Math.max(solid.size[0], solid.size[1] + 2 * (room + 10)), room);
   const mesh = toMesh(flipper);
-  for (const m of [whole, block, cut, piece, flipper]) m.delete();
+  for (const m of [whole, cube, block, cut, piece, flipper]) m.delete();
   if (!at) throw new Error('No room for the flipper beside the test piece.');
   const top = plan.pieces[0].chunks[0].reduce((a, b) => (b.x < from ? b : a));
   return {

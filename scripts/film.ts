@@ -57,7 +57,18 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForTimeout(700);
     await page.click('#rain');
     await page.mouse.move(5, 5);
-    await page.waitForTimeout(6500);
+    await page.waitForTimeout(5200);
+    // The surprise is the run from the beginning, so the film is a loop.
+    await page.evaluate(() => {
+      const { random } = Math;
+      Math.random = () => 0;
+      document.getElementById('surprise')?.click();
+      Math.random = random;
+    });
+    await page.waitForTimeout(500);
+    if ((await page.inputValue('#input')) !== first) throw new Error('The film is no loop.');
+    await playable(page);
+    await page.waitForTimeout(1600);
   },
   async ride(page) {
     await page.waitForTimeout(4000);

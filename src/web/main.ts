@@ -25,7 +25,7 @@ const sizes = document.querySelectorAll<HTMLInputElement>('input[name=size]');
 const about = $<HTMLDialogElement>('about');
 const playButtons = ['drop', 'rain', 'ride'].map((id) => $<HTMLButtonElement>(id));
 
-const FIRST_WORDS = ['marbleduct'];
+const FIRST_WORD = 'marbleduct';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let stage: Stage;
@@ -44,7 +44,7 @@ const ask = (message: GeneratorRequest, transfer: Transferable[] = []) =>
 const tell = (message: PhysicsRequest) => physics.postMessage(message);
 
 let request = 0;
-let palette: Palette = paletteFor(FIRST_WORDS[0]);
+let palette: Palette = paletteFor(FIRST_WORD);
 let current: RunSummary | null = null;
 let firstTime = 0;
 let trials = 0;
@@ -59,6 +59,12 @@ const say = (next: () => string) => {
   status.textContent = next();
 };
 
+/** A hint that stays until the next run, whatever the workers report in the meantime. */
+let hint = false;
+const report = (next: () => string) => {
+  if (!hint) say(next);
+};
+
 function settings(): { word: string; size: SizeId; marble: number } {
   const size = [...sizes].find((r) => r.checked)?.value ?? 'm';
   return { word: input.value.trim(), size: size as SizeId, marble: Number(marble.value) };
@@ -66,7 +72,8 @@ function settings(): { word: string; size: SizeId; marble: number } {
 
 function readAddress(): void {
   const hash = new URLSearchParams(location.hash.slice(1));
-  input.value = (hash.get('w') ?? FIRST_WORDS[0]).slice(0, 40);
+  const word = (hash.get('w') ?? '').slice(0, 40);
+  input.value = normalizeSeed(word) ? word : FIRST_WORD;
   const size = hash.get('s') ?? (window.innerWidth < 700 ? 's' : 'm');
   for (const r of sizes) r.checked = r.value === size;
   if (![...sizes].some((r) => r.checked)) sizes[1].checked = true;
@@ -103,11 +110,12 @@ function setPlayable(on: boolean): void {
 let lastKey = '';
 function grow(): void {
   const { word, size, marble: d } = settings();
-  if (!normalizeSeed(word)) return;
+  if (broken || !normalizeSeed(word)) return;
   const key = `${word}/${size}/${d}`;
   if (key === lastKey) return;
   lastKey = key;
   request++;
+  hint = false;
   proven = false;
   grown = false;
   trials = 0;
@@ -121,30 +129,62 @@ function grow(): void {
 
 function describe(): string {
   if (!current) return '';
-  return t('ready', {
+  const { missing } = current;
+  const ready = t('ready', {
     length: decimal(current.length / 1000, 2),
     size: current.dimensions.map((x) => Math.ceil(x)).join(' × '),
     volume: Math.round(current.volume / 1000),
     marbles: TEST_MARBLES,
     time: decimal(firstTime, 1),
   });
+  if (missing.length === 0) return ready;
+  return `${ready} ${t('missing', { letters: missing.slice(0, 6).join(' ') })}`;
 }
 
 function start(): void {
   if (!proven || !grown || playable) return;
   setPlayable(true);
-  say(describe);
+  report(describe);
   tell({ type: 'drop', count: 3, every: 0.55 });
 }
 
+function save({ name, data }: { name: string; data: Uint8Array }): void {
+  const url = URL.createObjectURL(
+    new Blob([data as Uint8Array<ArrayBuffer>], { type: 'model/3mf' }),
+  );
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+let broken = false;
+function giveUp(message: string): void {
+  console.error(message);
+  broken = true;
+  setPlayable(false);
+  say(() => t('broken'));
+}
+for (const worker of [generator, physics])
+  worker.onerror = (event) => giveUp(event.message || 'A worker could not be loaded.');
+
 generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
+  if (broken) return;
+  // A file that was asked for is saved, even if the page has moved on to another run.
+  if (data.type === 'file') save(data);
+  if (data.type === 'file' && data.what === 'testpiece') {
+    say(() => t('savedPiece'));
+    hint = true;
+    return;
+  }
   if (data.id !== request) return;
   switch (data.type) {
     case 'planned':
       stage.showPath(data.path);
       trials = 0;
       grown = false;
-      say(() => t('building', { length: decimal(data.length / 1000, 2) }));
+      report(() => t('building', { length: decimal(data.length / 1000, 2) }));
       break;
     case 'built':
       current = data.run;
@@ -158,35 +198,28 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       if (trials < TRIALS.length) {
         const { id } = TRIALS[trials];
         const n = trials + 1;
-        say(() => t('testing', { n, of: TRIALS.length, name: t(`test_${id}`) }));
+        report(() => t('testing', { n, of: TRIALS.length, name: t(`test_${id}`) }));
       }
       break;
     case 'rejected':
-      say(() => t('rejected'));
+      report(() => t('rejected'));
       break;
     case 'done':
       proven = true;
       start();
       break;
-    case 'file': {
-      const url = URL.createObjectURL(
-        new Blob([data.data as Uint8Array<ArrayBuffer>], { type: 'model/3mf' }),
-      );
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = data.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      if (data.what === 'testpiece') {
-        say(() => t('savedPiece'));
-        break;
-      }
+    case 'file':
       download.disabled = !playable;
       say(() => t(current?.forks.length ? 'savedFlipper' : 'saved'));
       break;
-    }
     case 'failed':
       lastKey = '';
+      if (data.broken) {
+        // The next word tries to load it again.
+        console.error(data.message);
+        say(() => t('broken'));
+        break;
+      }
       console.error(data.message);
       say(() => t('failed'));
       break;
@@ -229,10 +262,11 @@ stage.onRideEnd = () => {
 
 download.addEventListener('click', async () => {
   download.disabled = true;
+  // Whatever changes while the picture is taken, the file is the run of this moment.
+  const id = request;
+  const colors: [string, string] = [palette.run, palette.sign];
   const thumbnail = await stage.snapshot();
-  ask({ type: 'export', id: request, colors: [palette.run, palette.sign], thumbnail }, [
-    thumbnail.buffer as ArrayBuffer,
-  ]);
+  ask({ type: 'export', id, colors, thumbnail }, [thumbnail.buffer as ArrayBuffer]);
 });
 
 $('test-piece').addEventListener('click', () => {
@@ -264,14 +298,31 @@ $('form').addEventListener('submit', (event) => {
   grow();
   input.blur();
 });
-for (const r of sizes) r.addEventListener('change', grow);
-marble.addEventListener('change', grow);
+/** Sizes change the run on the page. Without a word in the field, that is the last one. */
+function resize(): void {
+  if (!normalizeSeed(input.value)) {
+    input.value = current?.word ?? FIRST_WORD;
+    poster.set(input.value);
+  }
+  grow();
+}
+for (const r of sizes) r.addEventListener('change', resize);
+let byPointer = false;
+window.addEventListener('pointerdown', () => {
+  byPointer = true;
+});
+marble.addEventListener('change', () => {
+  // Chosen with the mouse, the list has done its job; the arrow keys still need the focus.
+  if (byPointer) marble.blur();
+  resize();
+});
 
 window.addEventListener('keydown', (event) => {
+  byPointer = false;
   if (event.ctrlKey || event.metaKey || event.altKey || about.open) return;
   const target = event.target as HTMLElement;
   if (event.key === 'Escape' && stage.isRiding) stage.endRide();
-  if (target.closest('input, select')) return;
+  if (target === input || target === marble) return;
   if (event.key === ' ') {
     // On a button, the space bar presses it.
     if (target.closest('button')) return;

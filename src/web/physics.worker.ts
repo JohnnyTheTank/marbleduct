@@ -23,7 +23,15 @@ const now = () => performance.timeOrigin + performance.now();
 self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
   switch (data.type) {
     case 'load':
-      await loadPhysics();
+      try {
+        await loadPhysics();
+      } catch (error) {
+        // Out of the promise, so that the page hears of it.
+        setTimeout(() => {
+          throw error;
+        });
+        break;
+      }
       crowd?.free();
       crowd = new Crowd(data.mesh, data.run);
       generation++;

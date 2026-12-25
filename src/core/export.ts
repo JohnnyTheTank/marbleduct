@@ -192,13 +192,18 @@ function writeFacets(out: DataView, start: number, { positions: v, indices }: Me
   }
 }
 
-export function fileName(word: string, size: string): string {
+/** Name of the file for a word, without the ending. Different runs get different names. */
+export function fileName(word: string, size: string, marble = 16): string {
   const slug = word
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '-')
     .replace(/^-|-$/g, '');
-  return `marbleduct-${slug || 'run'}-${size}`;
+  // Pictures and signs are no good in file names, their numbers are.
+  const code = () => [...word.trim()].map((c) => c.codePointAt(0)?.toString(16)).join('-');
+  const name = [...(slug || code())].slice(0, 40).join('').replace(/-$/, '');
+  return `marbleduct-${name || 'run'}-${size}${marble === 16 ? '' : `-${marble}mm`}`;
 }

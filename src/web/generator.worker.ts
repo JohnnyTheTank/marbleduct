@@ -1,6 +1,7 @@
 import kernelUrl from 'manifold-3d/manifold.wasm?url';
 import { exportParts, fileName, to3mf } from '../core/export.ts';
-import { generate, type MarbleRun } from '../core/generate.ts';
+import { generate, type MarbleRun, NoRunError } from '../core/generate.ts';
+import { missingLetters } from '../core/sign.ts';
 import { testPiece, testPieceInfo } from '../core/testpiece.ts';
 import { bakeSky, shade } from './bake.ts';
 import type {
@@ -25,7 +26,9 @@ self.onmessage = ({ data }: MessageEvent<GeneratorRequest>) => {
     return;
   }
   if (data.type === 'testpiece') {
-    void exportTestPiece(data);
+    exportTestPiece(data).catch((error) => {
+      send({ type: 'failed', id: data.id, broken: true, message: String(error) });
+    });
     return;
   }
   queue = data;
@@ -43,7 +46,7 @@ function exportFile({ id, colors, thumbnail }: ExportRequest): void {
     },
     thumbnail,
   );
-  const name = `${fileName(word, size)}.3mf`;
+  const name = `${fileName(word, size, marble)}.3mf`;
   send({ type: 'file', id, what: 'run', name, data }, [data.buffer]);
 }
 
@@ -111,6 +114,7 @@ async function work(): Promise<void> {
                   volume: solid.volume,
                   start: plan.start,
                   finish: plan.finish,
+                  missing: missingLetters(word),
                   forks: plan.pieces.flatMap((p) => p.fork ?? []),
                 },
                 mesh: parts.run,
@@ -144,7 +148,8 @@ async function work(): Promise<void> {
       latest = { request, run };
       send({ type: 'done', id, ms: performance.now() - t0 });
     } catch (error) {
-      if (!queue) send({ type: 'failed', id, message: String(error) });
+      const broken = !(error instanceof NoRunError);
+      if (!queue) send({ type: 'failed', id, broken, message: String(error) });
     }
   }
   busy = false;

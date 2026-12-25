@@ -43,6 +43,8 @@ export interface RunSummary {
   volume: number;
   start: Start;
   finish: { x: number; y: number; r: number };
+  /** Characters that the sign had to leave out. */
+  missing: string[];
   /** Switches, each with a flipper. */
   forks: SwitchInfo[];
 }
@@ -68,7 +70,8 @@ export type GeneratorMessage =
   | { type: 'rejected'; id: number }
   | { type: 'done'; id: number; ms: number }
   | { type: 'file'; id: number; what: 'run' | 'testpiece'; name: string; data: Uint8Array }
-  | { type: 'failed'; id: number; message: string };
+  /** `broken`: something did not load or crashed. Otherwise every plan was thrown away. */
+  | { type: 'failed'; id: number; broken: boolean; message: string };
 
 export type PhysicsRequest =
   | { type: 'load'; mesh: MeshData; run: RunSummary }

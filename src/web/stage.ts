@@ -520,6 +520,8 @@ export class Stage {
     this.lastTime = time;
     const dt = delta / 1000;
     this.stats.delta = delta;
+    // Before drawing: a new resolution clears the picture.
+    this.adapt(delta);
 
     this.updateGrowth(dt);
     this.updatePath(dt);
@@ -539,7 +541,6 @@ export class Stage {
 
     this.stats.gpu = this.timer.read();
     this.stats.cpu = performance.now() - began;
-    this.adapt(delta);
     const near =
       this.rideBlend > 0 ||
       this.camera.position.distanceTo(this.controls.target) < this.whole * 0.96 ||
@@ -735,7 +736,8 @@ export class Stage {
   }
 
   private updateCamera(dt: number): void {
-    if (!this.calm && !this.controls.autoRotate && performance.now() - this.touched > 6000)
+    if (this.calm) this.controls.autoRotate = false;
+    else if (!this.controls.autoRotate && performance.now() - this.touched > 6000)
       this.controls.autoRotate = this.touched !== Number.POSITIVE_INFINITY;
     this.controls.enabled = !this.riding;
     this.controls.update(dt);
