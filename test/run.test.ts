@@ -10,12 +10,15 @@ import { loadKernel } from '../src/core/kernel.ts';
 import { MAKING, type Making, standing } from '../src/core/make.ts';
 import { fileName } from '../src/core/names.ts';
 import { paint } from '../src/core/paint.ts';
+import { SIZES, trackSpec } from '../src/core/params.ts';
+import { planRun } from '../src/core/planner.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
 import { printsOf } from '../src/core/prints.ts';
-import { missingLetters } from '../src/core/sign.ts';
+import { BACK, buildSign, freeSign, missingLetters, type Sign } from '../src/core/sign.ts';
 import { rollMarble } from '../src/core/sim.ts';
 import { TRIALS } from '../src/core/stress.ts';
 import { testPiece } from '../src/core/testpiece.ts';
+import type { Plan } from '../src/core/types.ts';
 import { box, join, openEdges } from './shapes.ts';
 
 const WORD = 'Grüße & <Küsse> "3"';
@@ -108,6 +111,32 @@ describe('the sign', () => {
     run.maker.free();
     expect(run.rejected).toBe(0);
     expect(run.missing).toEqual([]);
+  });
+
+  it('shows its own colour between and inside the letters', async () => {
+    const k = await loadKernel();
+    const plan = planRun('sign', SIZES.s, trackSpec(16), 0) as Plan;
+    for (const text of ['Schnabeltier', 'ÄÖÜ gjpqy', 'LTAVAWAY %&@8', 'Grüße "ja!"'])
+      for (const gap of [0.1, 0.2, 0.4]) {
+        const sign = buildSign(k, plan, text) as Sign;
+        const { inlay } = sign;
+        const frame = inlay.frame.subtract(inlay.holes(gap));
+        const pierced = inlay.back.subtract(inlay.wells(gap));
+        const back = pierced.add(inlay.raised);
+        // Both are printed on their own, so neither may fall apart.
+        expect([text, gap, frame.decompose().length, back.decompose().length]).toEqual([
+          text,
+          gap,
+          1,
+          1,
+        ]);
+        // Seen from above, only the letters and a hair around them have their colour.
+        const { ink } = inlay;
+        const seen = pierced.slice(BACK / 2).subtract(frame.slice(BACK + 0.5));
+        const stray = seen.subtract(ink.offset(gap + 0.15, 'Round', 2, 32));
+        expect(stray.area()).toBeLessThan(ink.area() * 0.01);
+        freeSign(sign);
+      }
   });
 
   it('tells which letters the font lacks', () => {

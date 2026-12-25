@@ -59,7 +59,8 @@ async function grow(page: Page, word: string): Promise<void> {
     const { stage } = (window as any).marbleduct;
     return stage.summary?.word === word && stage.grown > 0;
   }, word);
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => (window as any).marbleduct.stage.together);
+  await page.waitForTimeout(150);
   const from = Date.now() / 1000;
   await playable(page);
   const to = Date.now() / 1000 - 0.1;

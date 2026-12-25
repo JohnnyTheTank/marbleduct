@@ -270,12 +270,14 @@ export class Maker {
     return { kind: 'part', zones: own, mesh, shares, down: STILL, slim };
   }
 
-  private async back({ inlay }: Sign, { edge }: Making): Promise<Body> {
+  private async back({ inlay }: Sign, { edge, gap }: Making): Promise<Body> {
     const { solid } = await this.soft(inlay.back, Math.min(edge, 0.3));
-    const full = solid.add(inlay.raised);
+    const wells = inlay.wells(gap);
+    const pierced = solid.subtract(wells);
+    const full = pierced.add(inlay.raised);
     const placed = inlay.place(full);
     const mesh = toMesh(placed);
-    for (const m of [solid, full, placed]) m.delete();
+    for (const m of [solid, wells, pierced, full, placed]) m.delete();
     const shares = [{ slot: LETTERS, mesh }];
     return { kind: 'sign', zones: [], mesh, shares, down: inlay.down, slim: 0 };
   }
