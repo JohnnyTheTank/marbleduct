@@ -1,22 +1,23 @@
 /**
  * Generates many runs in parallel and reports how often the first plan holds up.
- * npx tsx scripts/batch.ts <count> [sizes] [--from=0] [--mode=parts|stripes|mixed] [--colours=3]
+ * npx tsx scripts/batch.ts <count> [sizes] [--from=0] [--mode=parts|stripes|mixed] [--colours=4]
  *   [--base] [--bed=256] [--workers=8] [--log=file] [-v]
  * The log gets a line of JSON for every run. What is in it already is not done again.
  */
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
+import { USUAL } from '../src/core/params.ts';
 
 const flag = (name: string) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const plain = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 const count = Number(plain[0] ?? 40);
-const sizes = (plain[1] ?? 's,m,l').split(',');
+const sizes = (plain[1] ?? 's,m,l,xxl').split(',');
 const from = Number(flag('from') ?? 0);
 const options = {
   mode: flag('mode') ?? 'parts',
-  colours: Number(flag('colours') ?? 3),
+  colours: Number(flag('colours') ?? USUAL.colours),
   base: process.argv.includes('--base'),
   bed: Number(flag('bed') ?? 256),
 };

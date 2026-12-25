@@ -1,6 +1,8 @@
 /** Sets the word as large as the window allows, using the width axis of the typeface. */
 const MIN_STRETCH = 50;
 const MAX_STRETCH = 150;
+/** Height of a line, compared to the size of its letters. */
+const LINE = 0.82;
 
 export interface Fit {
   size: number;
@@ -13,6 +15,8 @@ export class Poster {
   private readonly probe: HTMLElement;
   private readonly font: string;
   private word = '';
+  /** Height of all lines, in pixels. */
+  height = 1;
 
   constructor(element: HTMLElement) {
     this.element = element;
@@ -40,7 +44,7 @@ export class Poster {
   fit(word: string, width: number, height: number): Fit {
     let best: Fit = { size: 0, stretch: 100, lines: [word] };
     for (const lines of splits(word)) {
-      const limit = height / (lines.length * 0.82);
+      const limit = height / (lines.length * LINE);
       const measure = (stretch: number) => {
         this.probe.style.fontStretch = `${stretch}%`;
         let widest = 1;
@@ -68,6 +72,7 @@ export class Poster {
   show(): void {
     const { clientWidth, clientHeight } = this.element;
     const best = this.fit(this.word, clientWidth * 0.965, clientHeight * 0.96);
+    this.height = Math.max(1, best.lines.length * best.size * LINE);
     this.element.style.fontSize = `${best.size}px`;
     this.element.style.fontStretch = `${best.stretch}%`;
     this.element.replaceChildren(

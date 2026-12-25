@@ -57,6 +57,9 @@ Every new run comes in its own mix of the 30 plain colours of Bambu Lab PLA Basi
 another one. The mixes are drawn by chance, but from colours that go together and can be told apart. Or choose the
 spools you have, one to eight of them, and click a part to give it another colour.
 
+A run comes in four sizes, from small to XXL. The page starts with a large one in four colours. XXL is up to
+340 mm wide, which is more than most print beds. It is cut so that every part still fits a bed of 256 mm.
+
 There are three ways to print the same run:
 
 |                         | What you get                                                          | Emma, medium, three colours              |
@@ -115,7 +118,7 @@ The page speaks English and German, works with keyboard and touch, and respects 
 
 ```bash
 npm run build:cli
-node dist-cli/cli.js Emma --colours "red, cobalt blue, jade white"
+node dist-cli/cli.js Emma --size m --colours "red, cobalt blue, jade white"
 ```
 
 ```text
@@ -185,6 +188,10 @@ mid-air, otherwise because a marble got lost.
 | Large  | 1.08 m | 5.4 s        | 377 cm³ | 200 of 200    | 7     | 5.5 s        |
 
 The time to grow was taken on the page, on a Mac with eight cores, with seven words per size.
+
+XXL came later and was tested with 24 words in four colours. All of them ended in a run whose parts fit together and
+fit a bed of 256 mm, 18 of them with the first plan. The median has 1.63 m of track, rolls for 7.2 s, takes 545 cm³
+and comes in 9 parts on 5 beds. Every one of them has a switch.
 
 Several marbles at once, on 90 runs of all sizes:
 

@@ -6,7 +6,7 @@ import { planRun } from '../src/core/planner.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
 
 const [from, to] = (process.argv[2] ?? '0-8').split('-').map(Number);
-const sizes = (process.argv[3] ?? 's,m,l').split(',') as SizeId[];
+const sizes = (process.argv[3] ?? 's,m,l,xxl').split(',') as SizeId[];
 const k = await loadKernel();
 for (const id of sizes) {
   for (let i = from; i < to; i++) {

@@ -121,9 +121,6 @@ interface State {
 
 const DEG = PI / 180;
 
-/** Length of track per height that a run should have at least. */
-const WORTHWHILE = 3.3;
-
 export function planRun(seed: string, size: SizeSpec, track: TrackSpec, attempt = 0): Plan | null {
   const rng = createRng(`${seed}|${size.id}|${track.ball}|${attempt}`);
   let best: Plan | null = null;
@@ -387,7 +384,7 @@ class Climb {
   private propose(state: State): Placed | null {
     const { rng } = this;
     const n = (kind: PieceKind) => state.counts[kind] ?? 0;
-    const tight = this.size.id === 's';
+    const { most, funnels } = this.size;
     if (state.away) {
       return rng.chance(0.5)
         ? { kind: 'straight', chunks: [line(this.pose(state), rng.range(44, 60), 0.07)] }
@@ -399,15 +396,10 @@ class Climb {
     const weights = [
       afterTurn ? 3 : 0.8,
       afterTurn ? 3 : 5,
-      n('wave') < (tight ? 1 : 2) ? 1.3 : 0,
-      n('helix') < (tight ? 1 : 2) && left > 50 && state.last !== 'helix' ? 2.2 : 0,
-      n('stairs') < (tight ? 1 : 2) && left > 24 ? 1.3 : 0,
-      n('funnel') < (tight ? 1 : 2) &&
-      left > 38 &&
-      left < (this.size.id === 'l' ? 120 : 84) &&
-      state.last !== 'helix'
-        ? 2.6
-        : 0,
+      n('wave') < most ? 1.3 : 0,
+      n('helix') < most && left > 50 && state.last !== 'helix' ? 2.2 : 0,
+      n('stairs') < most && left > 24 ? 1.3 : 0,
+      n('funnel') < most && left > 38 && left < funnels && state.last !== 'helix' ? 2.6 : 0,
       n('switch') < 1 && left > 16 ? 2.4 : 0,
     ];
     switch (kinds[rng.weighted(weights)]) {
@@ -515,7 +507,7 @@ class Climb {
   private funnel(state: State): Placed {
     const { rng, t } = this;
     const hole = t.rc + 0.6;
-    const r = rng.range(30, this.size.id === 's' ? 34 : 40);
+    const r = rng.range(30, this.size.funnel);
     const z = state.z + t.apex + 6;
     const ring = r - t.rc;
     const phi = rng.range(0, TAU);
@@ -594,7 +586,7 @@ class Climb {
       (kinds.has('stairs') ? 0.6 : 0);
     // Attractions are no use when the marble is home before you have looked: a track that is short
     // for its height only wins when there is nothing better.
-    const short = Math.max(0, 1 - length / (this.size.height * WORTHWHILE));
+    const short = Math.max(0, 1 - length / (this.size.height * this.size.worth));
     return (
       length / (this.size.height * 10) +
       special +

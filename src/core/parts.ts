@@ -8,7 +8,7 @@ import { cos, dist, sin } from './dmath.ts';
 import { Arena, type MeshData, OVERLAP, sweep, toMesh, type V2 } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import { checkPrint, type Floating } from './printcheck.ts';
-import { between, claim, joinZones, type Zone } from './split.ts';
+import { between, claim, isWide, joinZones, type Zone } from './split.ts';
 import type { Plan, Sample } from './types.ts';
 
 /** The place where two parts meet, seen in rolling direction: the upper part ends, the lower begins. */
@@ -398,7 +398,13 @@ export function partner(zones: Zone[], weak: number): number {
  * Joins zones that cannot be printed on their own with a neighbour, until each of them can. In the end
  * that is the whole run, so it always works out.
  */
-export function soundZones(cutter: Cutter, zones: Zone[], run: Manifold, flaws: Flaws[]): Zone[] {
+export function soundZones(
+  cutter: Cutter,
+  plan: Plan,
+  zones: Zone[],
+  run: Manifold,
+  flaws: Flaws[],
+): Zone[] {
   let out = zones;
   const known = [...flaws];
   for (;;) {
@@ -409,13 +415,15 @@ export function soundZones(cutter: Cutter, zones: Zone[], run: Manifold, flaws: 
       const groups = zones.map((_, n) => n);
       return { i, zones, flaws: cutter.cut(run, zones, groups, (n) => n === i)[0].flaws };
     };
+    const works = ({ i, zones, flaws }: ReturnType<typeof attempt>) =>
+      isSound(flaws) && !isWide(plan, zones[i]);
     const first = partner(out, weak);
     let best = attempt(first);
     // The other neighbour, if this one does not help.
     const other = first === weak ? weak - 1 : weak;
-    if (!isSound(best.flaws) && other >= 0 && other < out.length - 1) {
+    if (!works(best) && other >= 0 && other < out.length - 1) {
       const second = attempt(other);
-      if (isSound(second.flaws)) best = second;
+      if (works(second) || (!isSound(best.flaws) && isSound(second.flaws))) best = second;
     }
     out = best.zones;
     known.splice(best.i, 2, best.flaws);

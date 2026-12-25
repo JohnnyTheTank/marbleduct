@@ -121,7 +121,8 @@ Code: [`printcheck.ts`](../src/core/printcheck.ts)
 
 The finished run is divided, not built again, so it keeps its shape to the last corner. First it is split into zones:
 the finish with its sign, every spiral, every funnel, the switch, and the track in between. Neighbours that get the
-same colour stay in one piece.
+same colour stay in one piece, unless it would not fit the bed. In runs of size XXL, a stretch that is wider than a bed
+of 256 mm is cut once more.
 
 **Everything lifts off upwards.** From the finish to the hopper, every part claims what stands under its own track, all
 the way down to the bed. What comes later has to keep clear of that, by the gap of 0.2 mm. So no part can ever be

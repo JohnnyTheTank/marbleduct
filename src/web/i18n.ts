@@ -18,6 +18,7 @@ const en = {
   small: 'Small',
   medium: 'Medium',
   large: 'Large',
+  huge: 'XXL',
   marble: 'Marble',
   download: 'Download 3MF',
   downloadAll: 'Download all prints',
@@ -87,7 +88,8 @@ const en = {
   zip: 'Download everything as ZIP',
   file: 'Download 3MF',
   fileOf: 'Download print {n}',
-  tooLarge: 'Larger than the print bed. Choose a larger bed or a smaller run.',
+  tooLarge:
+    'Larger than the print bed. Choose a larger bed or a smaller run, or print it in parts.',
   waiting: 'Rolling marbles through the new parts',
   stuck:
     'A marble got stuck with these settings. Try other colours, less clearance or softer edges.',
@@ -143,7 +145,7 @@ const en = {
     'Larger runs have a switch: a small flipper on a pin sends the marbles left and right in turn. Every marble sets it for the next one.',
     'Then it is cut into parts, one print for each colour, so a single spool at a time is enough. Every part stands on its own feet, goes on from above and holds the next one between two guides. No surface leans out further than a printer can handle and every crossing is an arch, so nothing needs supports.',
     'Before you see it finished, nine test marbles have rolled through the exact shapes in the files, joints included: off-centre, on rough and slippery plastic, bouncy, too small, too large, and two at the same time. If one of them gets lost, the run is thrown away.',
-    'Print it with 0.2 mm layers, two walls and 15 % infill. Weight and time on the page are for these settings on a fast printer like the Bambu Lab A1. In parts, small and many medium runs fit a 180 mm bed. Then drop a glass marble into the hopper.',
+    'Print it with 0.2 mm layers, two walls and 15 % infill. Weight and time on the page are for these settings on a fast printer like the Bambu Lab A1. In parts, small and many medium runs fit a 180 mm bed. XXL is wider than a usual bed and only comes in parts. Then drop a glass marble into the hopper.',
   ],
 };
 
@@ -165,6 +167,7 @@ const de: typeof en = {
   small: 'Klein',
   medium: 'Mittel',
   large: 'Groß',
+  huge: 'XXL',
   marble: 'Murmel',
   download: '3MF laden',
   downloadAll: 'Alle Drucke laden',
@@ -234,7 +237,8 @@ const de: typeof en = {
   zip: 'Alles als ZIP laden',
   file: '3MF laden',
   fileOf: 'Druck {n} laden',
-  tooLarge: 'Größer als das Druckbett. Nimm ein größeres Bett oder eine kleinere Bahn.',
+  tooLarge:
+    'Größer als das Druckbett. Nimm ein größeres Bett oder eine kleinere Bahn, oder drucke sie in Teilen.',
   waiting: 'Lasse Murmeln durch die neuen Teile rollen',
   stuck:
     'Mit diesen Einstellungen bleibt eine Murmel hängen. Nimm andere Farben, weniger Spiel oder weichere Kanten.',
@@ -289,7 +293,7 @@ const de: typeof en = {
     'Größere Bahnen haben eine Weiche: Ein kleiner Hebel auf einem Stift schickt die Murmeln abwechselnd nach links und rechts. Jede Murmel stellt ihn für die nächste um.',
     'Dann wird sie zerlegt, ein Druck für jede Farbe. So reicht immer eine einzige Spule. Jedes Teil steht auf eigenen Füßen, kommt von oben an seinen Platz und hält das nächste zwischen zwei Führungen. Keine Fläche hängt weiter über, als ein Drucker schafft, und jede Kreuzung ist ein Bogen. Stützen braucht also nichts davon.',
     'Bevor du sie fertig siehst, sind neun Testmurmeln durch genau die Formen in den Dateien gerollt, über alle Fugen hinweg: schräg eingeworfen, auf rauem und glattem Kunststoff, federnd, zu klein, zu groß und zwei auf einmal. Geht eine verloren, wird die Bahn verworfen.',
-    'Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung. Gewicht und Zeit auf der Seite gelten dafür und für einen schnellen Drucker wie den Bambu Lab A1. In Teilen passen kleine und viele mittlere Bahnen auf ein 180-mm-Bett. Dann wirf eine Glasmurmel in den Trichter.',
+    'Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung. Gewicht und Zeit auf der Seite gelten dafür und für einen schnellen Drucker wie den Bambu Lab A1. In Teilen passen kleine und viele mittlere Bahnen auf ein 180-mm-Bett. XXL ist breiter als ein übliches Bett und geht deshalb nur in Teilen. Dann wirf eine Glasmurmel in den Trichter.',
   ],
 };
 

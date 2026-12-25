@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SIZES, type SizeId, trackSpec } from '../src/core/params.ts';
 import { planRun } from '../src/core/planner.ts';
 import { normalizeSeed } from '../src/core/rng.ts';
+import { isWide, zonesOf } from '../src/core/split.ts';
 import type { Plan } from '../src/core/types.ts';
 
 const words = ['aqueduct', 'Pont du Gard', 'Segovia', 'hello', 'Grüße', '🎉', 'x', '1234567890'];
@@ -40,17 +41,29 @@ describe('planner', () => {
     expect(new Set(words.map((w) => checksum(plan(w, 'm')))).size).toBe(words.length);
   });
 
-  it.each(['s', 'm', 'l'] as const)('stays on the bed and goes downhill all the way (%s)', (id) => {
-    for (const word of words) {
-      const p = plan(word, id);
-      const half = SIZES[id].footprint / 2;
-      let z = Number.POSITIVE_INFINITY;
-      for (const q of samples(p)) {
-        expect(Math.abs(q.x) + p.track.ro).toBeLessThanOrEqual(half + 0.5);
-        expect(Math.abs(q.y) + p.track.ro).toBeLessThanOrEqual(half + 0.5);
-        expect(q.z).toBeLessThanOrEqual(z + 1e-9);
-        z = q.z;
+  it.each(['s', 'm', 'l', 'xxl'] as const)(
+    'stays on the bed and goes downhill all the way (%s)',
+    (id) => {
+      for (const word of words) {
+        const p = plan(word, id);
+        const half = SIZES[id].footprint / 2;
+        let z = Number.POSITIVE_INFINITY;
+        for (const q of samples(p)) {
+          expect(Math.abs(q.x) + p.track.ro).toBeLessThanOrEqual(half + 0.5);
+          expect(Math.abs(q.y) + p.track.ro).toBeLessThanOrEqual(half + 0.5);
+          expect(q.z).toBeLessThanOrEqual(z + 1e-9);
+          z = q.z;
+        }
       }
+    },
+  );
+
+  it('cuts runs that are wider than a bed into zones that are not', () => {
+    for (const word of words) {
+      const p = plan(word, 'xxl');
+      expect(p.length, word).toBeGreaterThan(1200);
+      const wide = zonesOf(p).filter((zone) => isWide(p, zone));
+      expect(wide, word).toEqual([]);
     }
   });
 

@@ -3,6 +3,7 @@
 import { type Filament, filament, isFilament } from '../core/filaments.ts';
 import { LIMITS, MAKING, type Making, MODES } from '../core/make.ts';
 import { MAX_COLOURS, type Overrides, SCHEMES, type Scheme, SLOTS } from '../core/paint.ts';
+import { USUAL } from '../core/params.ts';
 import type { Palette } from './palettes.ts';
 
 export interface Look {
@@ -16,7 +17,7 @@ export interface Look {
 }
 
 export const PLAIN: Look = {
-  count: 3,
+  count: USUAL.colours,
   spools: null,
   scheme: 'kind',
   overrides: {},

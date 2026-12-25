@@ -119,7 +119,7 @@ describe('the address', () => {
 });
 
 describe('zones', () => {
-  it.each(['s', 'm', 'l'] as const)('share out a whole run of size %s', async (size) => {
+  it.each(['s', 'm', 'l', 'xxl'] as const)('share out a whole run of size %s', async (size) => {
     const k = await loadKernel();
     const plan = planRun('emma', SIZES[size], trackSpec(16), 0) as Plan;
     const zones = zonesOf(plan);

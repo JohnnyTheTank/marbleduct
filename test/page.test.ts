@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { contrast, filament } from '../src/core/filaments.ts';
 import { MAX_COLOURS } from '../src/core/paint.ts';
+import { USUAL } from '../src/core/params.ts';
 import { STRINGS } from '../src/web/i18n.ts';
 import { apart, PALETTES } from '../src/web/palettes.ts';
 
@@ -12,7 +13,7 @@ describe('palettes', () => {
     const spools = p.filaments.split(' ').map(filament);
     expect(new Set(spools).size).toBe(MAX_COLOURS);
     // The first ones cover the largest parts.
-    for (const { hex, en } of spools.slice(0, 3))
+    for (const { hex, en } of spools.slice(0, USUAL.colours))
       expect(apart(hex, p.ground), en).toBeGreaterThan(0.13);
     expect(
       Math.max(...spools.slice(1, 3).map((s) => contrast(s.hex, spools[0].hex))),

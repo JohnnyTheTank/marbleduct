@@ -1,7 +1,7 @@
 import './style.css';
 import { stepsOf, titlesOf } from '../core/guide.ts';
 import { FLIPPER, paint as shareColours } from '../core/paint.ts';
-import type { SizeId } from '../core/params.ts';
+import { SIZES, type SizeId, USUAL } from '../core/params.ts';
 import { type Print, stripeHeights } from '../core/prints.ts';
 import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
@@ -99,7 +99,7 @@ const report = (next: () => string) => {
 };
 
 function settings(): { word: string; size: SizeId; marble: number } {
-  const size = [...sizes].find((r) => r.checked)?.value ?? 'm';
+  const size = [...sizes].find((r) => r.checked)?.value ?? USUAL.size;
   return { word: input.value.trim(), size: size as SizeId, marble: Number(marble.value) };
 }
 
@@ -107,9 +107,9 @@ function readAddress(): void {
   const hash = new URLSearchParams(location.hash.slice(1));
   const word = (hash.get('w') ?? '').slice(0, 40);
   input.value = normalizeSeed(word) ? word : FIRST_WORD;
-  const size = hash.get('s') ?? (window.innerWidth < 700 ? 's' : 'm');
+  const wish = hash.get('s') ?? USUAL.size;
+  const size = Object.hasOwn(SIZES, wish) ? wish : USUAL.size;
   for (const r of sizes) r.checked = r.value === size;
-  if (![...sizes].some((r) => r.checked)) sizes[1].checked = true;
   const d = hash.get('d') ?? '16';
   marble.value = [...marble.options].some((o) => o.value === d) ? d : '16';
   look = readLook(hash);
@@ -843,14 +843,12 @@ about.addEventListener('click', (event) => {
 /** Same as in the styles: the controls stand beside the run instead of below it. */
 const sideways = matchMedia('(max-height: 560px) and (min-width: 600px)');
 
-/** The run may turn a little beyond the sides of a phone: its width is all that keeps it small. */
-const BLEED = 1.2;
 /** The smallest window for the run on phones, as a share of the height and in pixels. */
 const MINI = { share: 0.36, least: 170, most: 310 };
 /** Around the small run, in pixels. */
 const EDGE = 10;
 /** The page on phones: heights of the canvas and of the first window, and the way to the small one. */
-const page = { tall: 0, hero: 0, way: 1, head: 0, foot: 0, free: 1 };
+const page = { tall: 0, hero: 0, way: 1, head: 0, foot: 0 };
 
 const scrollPage = (top: number) =>
   window.scrollTo({ top, behavior: calm.matches ? 'instant' : 'smooth' });
@@ -871,19 +869,20 @@ function share(): void {
 /** How the run is framed after some scrolling, from the whole window to the small one. */
 function framing() {
   const { tall, hero, way, head, foot } = page;
-  const k = Math.min(1, Math.max(0, window.scrollY / way));
-  const mix = (from: number, to: number) => from + (to - from) * k;
-  const seen = hero - way * k;
-  const [top, below] = [mix(head, EDGE), mix(foot, EDGE)];
+  const gone = Math.min(way, Math.max(0, window.scrollY));
+  const seen = hero - gone;
+  // Name and marble leave with the page, and the run takes their room before it gets smaller.
+  const top = Math.max(EDGE, head - gone);
+  const below = Math.max(EDGE, foot - gone);
   const insets = { top, right: 0, bottom: tall - seen + below, left: 0 };
-  return { k, seen, free: seen - top - below, insets, bleed: mix(BLEED, 1) };
+  return { k: gone / way, seen, free: seen - top - below, insets };
 }
 
 /** Everything that goes along with the page while it scrolls. */
 function follow(): void {
   if (!phone.matches) return;
-  const { k, seen, free, insets, bleed } = framing();
-  stage.reframe(insets, bleed);
+  const { k, seen, free, insets } = framing();
+  stage.reframe(insets);
   // With the keyboard open, Safari shows a lower part of the window without moving what is fixed.
   // The run follows, but its window stays at the edge: that is where Safari looks for the colour
   // behind its status bar.
@@ -897,8 +896,9 @@ function follow(): void {
   classList.toggle('small', k > 0.5);
   classList.toggle('docked', k === 1);
   // Measuring the word anew takes too long for every step.
-  const down = shift + insets.top + free / 2 - page.head - page.free / 2;
-  $('word').style.transform = `translateY(${down}px) scale(${free / page.free})`;
+  const down = shift + insets.top - page.head;
+  const size = Math.min(1, free / poster.height);
+  $('word').style.transform = `translateY(${down}px) scale(${size})`;
 }
 
 function layoutPhone(header: HTMLElement, main: HTMLElement): void {
@@ -912,9 +912,8 @@ function layoutPhone(header: HTMLElement, main: HTMLElement): void {
   const mini = Math.min(MINI.most, Math.max(MINI.least, (hero - bars) * MINI.share));
   const foot = lift ? bars + lift + drop.offsetHeight + EDGE : page.foot;
   const free = hero - head - foot;
-  Object.assign(page, { tall: canvas.clientHeight, hero, way: hero - mini, head, foot, free });
-  const { insets, bleed } = framing();
-  stage.resize(canvas.clientWidth, canvas.clientHeight, insets, bleed);
+  Object.assign(page, { tall: canvas.clientHeight, hero, way: hero - mini, head, foot });
+  stage.resize(canvas.clientWidth, canvas.clientHeight, framing().insets, true);
   const { style } = document.documentElement;
   style.setProperty('--mini', `${mini}px`);
   style.setProperty('--top', `${head}px`);

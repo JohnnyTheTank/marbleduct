@@ -1454,12 +1454,12 @@ noscript {
   .take {
     order: 2;
     justify-content: center;
-    gap: 0.2rem 1rem;
-    font-size: 0.9375rem;
+    gap: 0.2rem 0.6rem;
+    font-size: 0.875rem;
   }
 
   fieldset {
-    gap: 0.8rem;
+    gap: 0.5rem;
   }
 
   #drop {
@@ -1560,6 +1560,7 @@ noscript {
     inset: var(--top, 0) 0 auto;
     height: var(--free, 60svh);
     place-content: start center;
+    transform-origin: top;
     will-change: transform;
   }
 
@@ -1673,6 +1674,7 @@ noscript {
 
   body:not(.riding) .deck {
     grid-row: 3;
+    gap: 0.4rem;
     justify-content: space-between;
     width: 100%;
     max-width: 26rem;

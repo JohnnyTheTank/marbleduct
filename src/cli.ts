@@ -11,12 +11,17 @@ import { loadKernel } from './core/kernel.ts';
 import { join, LIMITS, MAKING, type Making, MODES, type Mode } from './core/make.ts';
 import { fileName } from './core/names.ts';
 import { MAX_COLOURS, paint, SCHEMES, type Scheme } from './core/paint.ts';
-import { SIZES, type SizeId } from './core/params.ts';
+import { SIZES, type SizeId, USUAL } from './core/params.ts';
 import { moved } from './core/pose.ts';
 import { type Print, printsOf } from './core/prints.ts';
 import { MAX_WORD } from './core/rng.ts';
 import { TEST_MARBLES } from './core/stress.ts';
 import { testPieceFile } from './core/testpiece.ts';
+
+const COLOURS = 'sunflower yellow, cobalt blue, jade white, red';
+const footprints = Object.values(SIZES)
+  .map((s) => s.footprint)
+  .join(', ');
 
 const HELP = `marbleduct <word> [options]
 marbleduct --test-piece [options]
@@ -24,12 +29,12 @@ marbleduct --test-piece [options]
 Grows a marble run from a word, proves it with a physics simulation and writes the files to print it:
 a ZIP with one 3MF per colour and instructions, or a single 3MF for a run in one piece.
 
-  -s, --size <s|m|l>      largest footprint: 172, 208 or 244 mm (default: m)
+  -s, --size <${Object.keys(SIZES).join('|')}>  largest footprint: ${footprints} mm (default: ${USUAL.size})
   -b, --marble <mm>       marble diameter, 12 to 20 (default: 16)
   -o, --out <file>        output file, .zip, .3mf or .stl (default: named after the word)
 
   -c, --colours <list>    1 to ${MAX_COLOURS} colours of Bambu Lab PLA Basic, by name or number
-                          (default: "sunflower yellow, cobalt blue, jade white")
+                          (default: "${COLOURS}")
       --share <how>       ${SCHEMES.join(', ')}: which part gets which colour (default: kind)
 
       --print <how>       parts: taken apart, a print for every colour (default)
@@ -61,10 +66,10 @@ process.on('unhandledRejection', orFail);
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    size: { type: 'string', short: 's', default: 'm' },
+    size: { type: 'string', short: 's', default: USUAL.size },
     marble: { type: 'string', short: 'b', default: '16' },
     out: { type: 'string', short: 'o' },
-    colours: { type: 'string', short: 'c', default: 'sunflower yellow, cobalt blue, jade white' },
+    colours: { type: 'string', short: 'c', default: COLOURS },
     colors: { type: 'string' },
     share: { type: 'string', default: 'kind' },
     print: { type: 'string', default: MAKING.mode },
@@ -109,7 +114,8 @@ if (values.help || (!word && !values['test-piece'])) {
   console.log(HELP);
   process.exit(values.help ? 0 : 1);
 }
-if (!Object.hasOwn(SIZES, values.size)) fail(`Unknown size "${values.size}". Use s, m or l.`);
+if (!Object.hasOwn(SIZES, values.size))
+  fail(`Unknown size "${values.size}". Use ${Object.keys(SIZES).join(', ')}.`);
 const size = values.size as SizeId;
 const marble = Number(values.marble);
 if (!(marble >= 12 && marble <= 20)) fail('The marble has to be between 12 and 20 mm.');

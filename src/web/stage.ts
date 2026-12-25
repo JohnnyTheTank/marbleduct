@@ -64,6 +64,10 @@ const MAX_DOTS = 700;
 const BALL_CELL = 5;
 const GROW_SECONDS = 1.7;
 const ORBIT_FOV = 26;
+/** Seconds that the camera takes to find its distance while the run turns. */
+const HUG = 0.35;
+/** Heights at which the outline of a run is taken. */
+const SLABS = 8;
 /** From almost above to just over the table, in radians from the top. */
 const TILT = { least: 0.08, most: Math.PI * 0.49 };
 /** On the ride; narrow windows get more, so that the marble does not slip out sideways. */
@@ -143,8 +147,8 @@ export class Stage {
       [120, 0],
       [120, 120],
     ],
-    corners: null,
-    spare: 1,
+    points: [],
+    flat: false,
   };
   private home: Scope = this.scope;
   /** How the pieces are arranged; null while the run is put together. */
@@ -156,8 +160,9 @@ export class Stage {
   onArranged: (() => void) | null = null;
   /** Distance of the camera that shows the whole run. */
   private whole = 400;
-  /** Shift of the picture, in halves of the window's height. */
+  /** Shift of the picture up and to the side, in halves of the window's height. */
   private lift = 0;
+  private aside = 0;
   /** Middle of the free part of the window, in pixels from the middle of the window. */
   private middleX = 0;
   private middleY = 0;
@@ -217,10 +222,10 @@ export class Stage {
   private height = 1;
   private insets = { top: 0, right: 0, bottom: 0, left: 0 };
   /**
-   * How wide the circle of the turning run may be at most, compared to the free width of the window.
-   * From the front the run itself always fits.
+   * Keeps the run as large as it fits while it turns, instead of leaving room for the whole turn. The
+   * camera comes closer to the narrow sides and steps back from the wide ones.
    */
-  private bleed = 1;
+  private snug = false;
   private inPage = false;
   private timer: GpuTimer;
   private readonly pace = new Pace();
@@ -409,11 +414,11 @@ export class Stage {
     });
   }
 
-  resize(width: number, height: number, insets = this.insets, bleed = 1): void {
+  resize(width: number, height: number, insets = this.insets, snug = false): void {
     const sharpest = Math.min(window.devicePixelRatio || 1, 2);
     const old = this.insets;
     this.insets = insets;
-    this.bleed = bleed;
+    this.snug = snug;
     // A new size clears the picture, so it is only set if it is new.
     if (width !== this.width || height !== this.height || sharpest !== this.maxPixelRatio) {
       this.width = width;
@@ -430,13 +435,39 @@ export class Stage {
    * Frames the run anew while the free part of the window changes under a scrolling hand: at once,
    * but as close and from the side it is looked at. On its way somewhere, it only arrives elsewhere.
    */
-  reframe(insets: typeof this.insets, bleed: number): void {
-    this.insets = insets;
-    this.bleed = bleed;
-    const { zoom } = this;
+  reframe(insets: typeof this.insets): void {
     const direction = new Vector3().subVectors(this.camera.position, this.controls.target);
-    Object.assign(this.shot?.to ?? this, this.fit(this.homing ? this.goal : direction));
-    if (!this.shot) this.stand(direction.normalize(), zoom);
+    const before = this.fit(direction);
+    this.insets = insets;
+    const after = this.fit(direction);
+    if (this.shot) {
+      Object.assign(this.shot.to, after);
+      return;
+    }
+    const { zoom } = this;
+    // What `hug` has not caught up with yet stays as it is.
+    this.whole *= after.whole / before.whole;
+    this.lift += after.lift - before.lift;
+    this.aside += after.aside - before.aside;
+    this.middleX = after.middleX;
+    this.middleY = after.middleY;
+    this.stand(direction.normalize(), zoom);
+  }
+
+  /** Comes closer or steps back while the run turns, without a jerk where another part sticks out. */
+  private hug(dt: number): void {
+    const direction = new Vector3().subVectors(this.camera.position, this.controls.target);
+    const wish = this.fit(direction);
+    if (this.shot) {
+      Object.assign(this.shot.to, wish);
+      return;
+    }
+    const { zoom } = this;
+    const k = this.calm ? 1 : 1 - Math.exp(-dt / HUG);
+    this.whole += (wish.whole - this.whole) * k;
+    this.lift += (wish.lift - this.lift) * k;
+    this.aside += (wish.aside - this.aside) * k;
+    this.stand(direction.normalize(), zoom);
   }
 
   /** In a page that scrolls, a finger that moves up or down moves the page and not the run. */
@@ -521,24 +552,20 @@ export class Stage {
 
     const [w, d, h] = run.dimensions;
     const center = new Vector3((run.min[0] + run.max[0]) / 2, (run.min[1] + run.max[1]) / 2, h / 2);
-    const slabs = Array.from({ length: 9 }, () => 0);
-    const { positions } = pieces[0].mesh;
-    const [sx, sy] = new Vector2(FIRST_VIEW.y, -FIRST_VIEW.x).normalize().toArray();
-    let side = 0;
-    for (let i = 0; i < positions.length; i += 3) {
-      const slab = Math.max(0, Math.min(8, Math.round((positions[i + 2] / h) * 8)));
-      const out = Math.hypot(positions[i] - center.x, positions[i + 1] - center.y);
-      slabs[slab] = Math.max(slabs[slab], out);
-      side = Math.max(
-        side,
-        Math.abs((positions[i] - center.x) * sx + (positions[i + 1] - center.y) * sy),
-      );
+    const points = around(pieces[0].mesh.positions, center, h);
+    const hull = Array.from(
+      { length: SLABS + 1 },
+      (_, i) => [0, (h * i) / SLABS] as [number, number],
+    );
+    for (const { x, y, z } of points) {
+      const slab = hull[slabAt(z / h)];
+      slab[0] = Math.max(slab[0], Math.hypot(x - center.x, y - center.y));
     }
     this.home = {
       bounds: { center, radius: Math.hypot(w, d, h) / 2, height: h },
-      hull: slabs.map((r, i) => [r, (h * i) / 8]),
-      corners: null,
-      spare: Math.max(...slabs) / side,
+      hull,
+      points,
+      flat: false,
     };
     this.scope = this.home;
     this.bounds = { ...this.home.bounds, center: center.clone() };
@@ -607,8 +634,8 @@ export class Stage {
     const direction = this.homing
       ? this.goal
       : new Vector3().subVectors(this.camera.position, this.controls.target);
-    const { bounds, whole, lift, middleX, middleY } = this;
-    const from: Shot = { ...bounds, whole, lift, middleX, middleY, apart: this.apart };
+    const { bounds, whole, lift, aside, middleX, middleY } = this;
+    const from: Shot = { ...bounds, whole, lift, aside, middleX, middleY, apart: this.apart };
     const to: Shot = { ...this.scope.bounds, ...this.fit(direction), apart };
     this.shot = { from, to, seconds: this.calm ? 0 : seconds, passed: 0 };
     this.show(0);
@@ -632,8 +659,8 @@ export class Stage {
     return {
       bounds: { center, radius: size.length() / 2, height: size.z },
       hull: points.map((p) => [Math.hypot(p.x - center.x, p.y - center.y), p.z]),
-      corners: flat ? points : null,
-      spare: 1,
+      points,
+      flat,
     };
   }
 
@@ -662,6 +689,7 @@ export class Stage {
     };
     this.whole = mix('whole');
     this.lift = mix('lift');
+    this.aside = mix('aside');
     this.middleX = mix('middleX');
     this.middleY = mix('middleY');
     this.shared.apart.value = mix('apart');
@@ -746,13 +774,13 @@ export class Stage {
   }
 
   /** The nearest camera that keeps the turning run inside; the closer, the larger the picture. */
-  private distanceFor(direction: Vector3, height: number, width: number): number {
+  private distanceFor(direction: Vector3, height: number, width: number, snug = false): number {
     let lo = 50;
     let hi = 4000;
     for (let i = 0; i < 30; i++) {
       const d = (lo + hi) / 2;
-      const { low, high, side } = this.outline(direction, d);
-      if (high - low < 2 * height && side < width) hi = d;
+      const { low, high, left, right } = this.outline(direction, d, snug);
+      if (high - low < 2 * height && right - left < 2 * width) hi = d;
       else lo = d;
     }
     return hi;
@@ -765,19 +793,23 @@ export class Stage {
   }
 
   /** How to see the whole scope in the free part of the window. */
-  private fit(from: Vector3): Pick<Shot, 'whole' | 'lift' | 'middleX' | 'middleY'> {
+  private fit(from: Vector3): Omit<Shot, keyof Bounds | 'apart'> {
     const { top, right, bottom, left } = this.insets;
-    const { corners, spare } = this.scope;
-    // Beds have corners, which look cut off when they touch the window.
-    const free = corners ? 0.94 : 1;
-    const bleed = Math.max(1, Math.min(this.bleed, spare * 0.92));
-    const w = Math.max(80, this.width - left - right) * free * bleed;
-    const h = Math.max(80, this.height - top - bottom) * free;
+    const { snug } = this;
+    const { flat } = this.scope;
+    // Beds have corners, which look cut off when they touch the window. So does a run that fills it.
+    const w = Math.max(80, this.width - left - right) * (snug || flat ? 0.94 : 1);
+    const h = Math.max(80, this.height - top - bottom) * (flat ? 0.94 : 1);
     const direction = from.clone().normalize();
-    const whole = this.distanceFor(direction, h / this.height, w / this.height);
-    const { low, high } = this.outline(direction, whole);
-    const lift = (low + high) / 2;
-    return { whole, lift, middleX: (right - left) / 2, middleY: (bottom - top) / 2 };
+    const whole = this.distanceFor(direction, h / this.height, w / this.height, snug);
+    const seen = this.outline(direction, whole, snug);
+    return {
+      whole,
+      lift: (seen.low + seen.high) / 2,
+      aside: (seen.left + seen.right) / 2,
+      middleX: (right - left) / 2,
+      middleY: (bottom - top) / 2,
+    };
   }
 
   /** Puts the whole run into the picture at once, or as close as it was looked at. */
@@ -797,16 +829,19 @@ export class Stage {
     }
   }
 
-  /** Extent of the turning run in the picture, in halves of the window's height. */
-  private outline(direction: Vector3, distance: number) {
+  /**
+   * Extent in the picture, in halves of the window's height: of the whole turn, or `snug` of what can
+   * be seen from this direction.
+   */
+  private outline(direction: Vector3, distance: number, snug = false) {
     const half = Math.tan((ORBIT_FOV * Math.PI) / 360);
     const sin = direction.z;
     const cos = Math.hypot(direction.x, direction.y);
     let low = Number.POSITIVE_INFINITY;
     let high = Number.NEGATIVE_INFINITY;
     let side = 0;
-    const { corners, hull, bounds } = this.scope;
-    if (corners) return this.corner(corners, direction, distance);
+    const { hull, bounds, flat } = this.scope;
+    if (snug || flat) return this.standing(direction, distance);
     for (const [r, z] of hull) {
       const up = z - bounds.center.z;
       for (let i = 0; i <= 12; i++) {
@@ -819,29 +854,33 @@ export class Stage {
         side = Math.max(side, (r * Math.sin(angle)) / depth);
       }
     }
-    return { low, high, side };
+    return { low, high, left: -side, right: side };
   }
 
   /** The same for something that stands still in front of the camera. */
-  private corner(corners: Vector3[], direction: Vector3, distance: number) {
+  private standing(direction: Vector3, distance: number) {
     const half = Math.tan((ORBIT_FOV * Math.PI) / 360);
-    const right = new Vector3(-direction.y, direction.x, 0).normalize();
-    const up = new Vector3().crossVectors(direction, right);
-    let [low, high, side] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0];
+    const { points, bounds } = this.scope;
+    const across = new Vector3(-direction.y, direction.x, 0).normalize();
+    const up = new Vector3().crossVectors(direction, across);
+    let [low, left] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+    let [high, right] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
     const p = new Vector3();
-    for (const corner of corners) {
-      p.subVectors(corner, this.scope.bounds.center);
+    for (const point of points) {
+      p.subVectors(point, bounds.center);
       const depth = Math.max(1, distance - p.dot(direction)) * half;
-      low = Math.min(low, p.dot(up) / depth);
-      high = Math.max(high, p.dot(up) / depth);
-      side = Math.max(side, Math.abs(p.dot(right)) / depth);
+      const [x, y] = [p.dot(across) / depth, p.dot(up) / depth];
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
     }
-    return { low, high, side };
+    return { low, high, left, right };
   }
 
   private offsetView(blend: number): void {
     const k = 1 - blend;
-    const dx = this.middleX * k;
+    const dx = (this.middleX + (this.aside * this.height) / 2) * k;
     const dy = (this.middleY - (this.lift * this.height) / 2) * k;
     this.view.setViewOffset(this.width, this.height, dx, dy, this.width, this.height);
   }
@@ -1157,6 +1196,7 @@ export class Stage {
     this.controls.enabled = !this.riding;
     if (this.homing) this.turnHome(dt);
     this.controls.update(dt);
+    if (this.snug) this.hug(dt);
 
     // Between two rides, the camera waits where it is until there is a marble to fly to.
     if (this.ride?.length) this.flyTo(this.ride);
@@ -1360,10 +1400,11 @@ export class Stage {
 
 interface Scope {
   bounds: Bounds;
+  /** Radius and height of what the turning run fills. */
   hull: [number, number][];
-  corners: Vector3[] | null;
-  /** How much wider the circle of the turning run is than the run from the front. */
-  spare: number;
+  /** Points all around it. */
+  points: Vector3[];
+  flat: boolean;
 }
 
 /** What the generator hands over to be shown. */
@@ -1386,6 +1427,7 @@ interface Bounds {
 interface Shot extends Bounds {
   whole: number;
   lift: number;
+  aside: number;
   middleX: number;
   middleY: number;
   apart: number;
@@ -1426,6 +1468,27 @@ function bedPicture(palette: Palette, bed: number, text: string): CanvasTexture 
 
 /** Sets off and arrives without a jerk. */
 const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
+
+const slabAt = (share: number) => Math.max(0, Math.min(SLABS, Math.round(share * SLABS)));
+
+/** The outermost points of a run, for every height and direction. */
+function around(positions: Float32Array, center: Vector3, height: number): Vector3[] {
+  const sectors = 48;
+  const far = new Float32Array((SLABS + 1) * sectors).fill(-1);
+  const which = new Int32Array(far.length);
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y] = [positions[i] - center.x, positions[i + 1] - center.y];
+    const sector = Math.floor((Math.atan2(y, x) / (2 * Math.PI) + 1) * sectors) % sectors;
+    const cell = slabAt(positions[i + 2] / height) * sectors + sector;
+    const out = x * x + y * y;
+    if (out <= far[cell]) continue;
+    far[cell] = out;
+    which[cell] = i;
+  }
+  return [...which]
+    .filter((_, cell) => far[cell] >= 0)
+    .map((i) => new Vector3().fromArray(positions, i));
+}
 
 /** The same direction, but counted so that it is less than half a turn away from another one. */
 function nearest(angle: number, other: number): number {

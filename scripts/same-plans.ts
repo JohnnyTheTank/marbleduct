@@ -19,7 +19,7 @@ const add = (x) => {
   number[0] = x;
   for (const b of bytes) sum = Math.imul(sum ^ b, 16777619);
 };
-for (const size of ['s', 'm', 'l'])
+for (const size of ['s', 'm', 'l', 'xxl'])
   for (let i = 0; i < 25; i++) {
     const plan = planRun('engine ' + i, SIZES[size], trackSpec(12 + (i % 5) * 2));
     for (const p of plan.pieces.flatMap((q) => [...q.chunks.flat(), ...(q.lane ?? [])])) {

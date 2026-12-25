@@ -54,7 +54,7 @@ async function monkey(touch: boolean): Promise<boolean> {
   const press = (target: string) => page.click(target, { timeout: 400, noWaitAfter: true });
   const actions: [number, () => Promise<unknown>][] = [
     [10, () => press(rng.pick(buttons))],
-    [3, () => press(`label:has(input[value=${rng.pick(['s', 'm', 'l'])}])`)],
+    [3, () => press(`label:has(input[value=${rng.pick(['s', 'm', 'l', 'xxl'])}])`)],
     [2, () => press('#workshop-open')],
     [9, () => press(rng.pick(settings))],
     [2, () => page.fill('.far input', String(rng.int(0, 100)), { timeout: 400 })],

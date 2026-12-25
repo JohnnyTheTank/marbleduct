@@ -5,7 +5,7 @@ import { buildFlipper } from './flipper.ts';
 import { buildRun, describe, type MeshData, type Solid, toMesh } from './geometry.ts';
 import { loadKernel } from './kernel.ts';
 import { type Body, MAKING, Maker, type Making, standing } from './make.ts';
-import { SIZES, type SizeId, trackSpec } from './params.ts';
+import { SIZES, type SizeId, trackSpec, USUAL } from './params.ts';
 import { park } from './parking.ts';
 import { Cutter, MAX_FLOATING, soundZones } from './parts.ts';
 import { planRun } from './planner.ts';
@@ -13,7 +13,7 @@ import { checkPrint, type PrintCheck } from './printcheck.ts';
 import { MAX_WORD, normalizeSeed } from './rng.ts';
 import { buildSign, freeSign, missingLetters } from './sign.ts';
 import { loadPhysics, type RunResult } from './sim.ts';
-import { type Zone, zonesOf } from './split.ts';
+import { isWide, type Zone, zonesOf } from './split.ts';
 import { type StressReport, stressTest, type TrialId } from './stress.ts';
 import type { Plan } from './types.ts';
 
@@ -54,7 +54,7 @@ export type Stage =
   | { id: 'made'; bodies: Body[] }
   | { id: 'trial'; trial: TrialId; result: RunResult }
   | { id: 'proven'; report: StressReport }
-  | { id: 'rejected'; reason: 'floating' | 'stress' | 'crowded' };
+  | { id: 'rejected'; reason: 'floating' | 'stress' | 'crowded' | 'wide' };
 
 export interface MarbleRun {
   plan: Plan;
@@ -79,7 +79,7 @@ const MAX_ATTEMPTS = 12;
 const MAX_REPAIRS = 3;
 
 export async function generate(word: string, options: GenerateOptions = {}): Promise<MarbleRun> {
-  const { size = 'm', marble = 16, kernelUrl, onStage, cancelled, hands = 1 } = options;
+  const { size = USUAL.size, marble = 16, kernelUrl, onStage, cancelled, hands = 1 } = options;
   const { making = MAKING, colours = (zones) => zones.map(() => 0) } = options;
   const checkpoint = async () => {
     if (await cancelled?.()) throw new CancelledError('Cancelled');
@@ -98,7 +98,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
     const sign = buildSign(k, plan, text);
     const flipper = plan.pieces.some((p) => p.fork) ? buildFlipper(k, track) : null;
     let maker: Maker | null = null;
-    const giveUp = (reason: 'floating' | 'stress' | 'crowded') => {
+    const giveUp = (reason: 'floating' | 'stress' | 'crowded' | 'wide') => {
       onStage?.({ id: 'rejected', reason });
       if (maker) return maker.free();
       if (sign) freeSign(sign);
@@ -109,6 +109,10 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
     onStage?.({ id: 'checked', check, repairs });
     if (check.floating.some((f) => f.height > MAX_FLOATING)) {
       giveUp('floating');
+      continue;
+    }
+    if (zones.some((zone) => isWide(plan, zone))) {
+      giveUp('wide');
       continue;
     }
     if (flipper) {
@@ -203,7 +207,7 @@ function buildSound(
       letters: sign ? toMesh(sign.letters) : null,
       flipper: null,
     };
-    const zones = soundZones(cutter, all, plain, flaws);
+    const zones = soundZones(cutter, plan, all, plain, flaws);
     const out = { solid: describe(whole), parts, zones, check, repairs, plain: plainMesh };
     for (const m of new Set([bare, run, plain, whole])) m.delete();
     cutter.free();

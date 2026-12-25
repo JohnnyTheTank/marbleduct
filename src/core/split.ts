@@ -39,6 +39,10 @@ const SHORT = 70;
 /** So much track before the first feature stands on its own. */
 const LONG_START = 110;
 const SLACK = 0.25;
+/** The largest width and depth of a part, with some room to the edge of a bed of 256 mm. */
+const WIDE = 244;
+/** So much track is left on both sides when a wide stretch is cut. */
+const REST = 60;
 /** Room on the bed that two joined ends need around the middle of a seam. */
 const JOINT_ROOM = 15;
 
@@ -64,7 +68,7 @@ export function zonesOf(plan: Plan): Zone[] {
   const cutIn = (lo: number, hi: number, wish: number) => bestSeam(seams, lo, hi, wish);
 
   // Cuts from the start to the finish, each with the kind of the stretch before it.
-  const stretches: { kind: ZoneKind; to: number; feature?: Feature }[] = [];
+  const stretches: Stretch[] = [];
   const first = features[0];
   if (!first) {
     const cut = end > 2 * SHORT ? cutIn(end * 0.4, end - 30, end - 45) : null;
@@ -102,7 +106,10 @@ export function zonesOf(plan: Plan): Zone[] {
   stretches.push({ kind: 'finish', to: end, feature: claimed ? undefined : lastFeature });
 
   let from = pieces[0].chunks[0][0].s;
-  const zones = stretches.map(({ kind, to, feature }): Zone => {
+  const narrow = stretches.flatMap((s, i) =>
+    halved(plan, seams, i > 0 ? stretches[i - 1].to : from, s),
+  );
+  const zones = narrow.map(({ kind, to, feature }): Zone => {
     const lines = linesBetween(plan, from, to);
     if (feature?.lane) lines.push(feature.lane);
     const zone: Zone = {
@@ -130,6 +137,72 @@ export function joinZones(low: Zone, high: Zone): Zone {
     funnels: [...low.funnels, ...high.funnels],
     forks: [...low.forks, ...high.forks],
   };
+}
+
+interface Stretch {
+  kind: ZoneKind;
+  to: number;
+  feature?: Feature;
+}
+
+/** Whether a zone is too wide for the usual bed. Only runs that are larger than that have such zones. */
+export function isWide(plan: Plan, { from, to, lines, funnels }: Omit<Zone, 'kind' | 'forks'>) {
+  const { start, finish, track } = plan;
+  const { radius } = track.hopper;
+  const discs = lines.flat().map(({ x, y }) => ({ x, y, r: track.ro }));
+  for (const { cx: x, cy: y, r } of funnels) discs.push({ x, y, r });
+  if (from <= plan.pieces[0].chunks[0][0].s) discs.push({ ...start.hopper, r: radius });
+  if (to >= plan.length) discs.push(finish);
+  return widthOf(discs) > WIDE;
+}
+
+const widthOf = (discs: readonly { x: number; y: number; r: number }[]): number =>
+  (['x', 'y'] as const).reduce((widest, key) => {
+    let [low, high] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    for (const d of discs) {
+      low = Math.min(low, d[key] - d.r);
+      high = Math.max(high, d[key] + d.r);
+    }
+    return Math.max(widest, high - low);
+  }, 0);
+
+/** Cuts a stretch beside its feature until every piece of it fits a bed. */
+function halved(plan: Plan, seams: Spot[], from: number, stretch: Stretch): Stretch[] {
+  const { kind, to, feature } = stretch;
+  const wide = (lo: number, hi: number, own = feature) => {
+    const funnels = own?.funnel ? [own.funnel] : [];
+    return isWide(plan, { from: lo, to: hi, lines: linesBetween(plan, lo, hi), funnels });
+  };
+  if (!wide(from, to)) return [stretch];
+  const free = seams.filter(
+    ({ s }) =>
+      s > from + REST && s < to - REST && !(feature && s > feature.from - 11 && s < feature.to),
+  );
+  const good = free.filter((p) => p.room > JOINT_ROOM);
+  // As close to the middle as it can be, if possible where both halves are narrow enough.
+  const spots = good.length > 0 ? good : free;
+  const above = (s: number) => feature !== undefined && feature.to <= s;
+  const fine = spots.filter(
+    ({ s }) =>
+      !wide(from, s, above(s) ? feature : undefined) &&
+      !wide(s, to, above(s) ? undefined : feature),
+  );
+  const middle = (from + to) / 2;
+  const [cut] = (fine.length > 0 ? fine : spots).sort(
+    (a, b) => Math.abs(a.s - middle) - Math.abs(b.s - middle),
+  );
+  if (!cut) return [stretch];
+  // The bowl stays with the finish, and the rest of a stretch is nothing but track.
+  const upper = above(cut.s);
+  const [first, second]: Stretch[] = [
+    {
+      kind: upper && feature ? feature.kind : 'track',
+      to: cut.s,
+      feature: upper ? feature : undefined,
+    },
+    { kind: upper && kind !== 'finish' ? 'track' : kind, to, feature: upper ? undefined : feature },
+  ];
+  return [...halved(plan, seams, from, first), ...halved(plan, seams, cut.s, second)];
 }
 
 interface Spot {

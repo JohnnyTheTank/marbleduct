@@ -1,6 +1,6 @@
 /** All lengths in millimetres, z is up, z = 0 is the print bed. */
 
-export type SizeId = 's' | 'm' | 'l';
+export type SizeId = 's' | 'm' | 'l' | 'xxl';
 
 export interface SizeSpec {
   id: SizeId;
@@ -8,13 +8,26 @@ export interface SizeSpec {
   footprint: number;
   /** Largest height of the print. */
   height: number;
+  /** How often waves, helices, stairs and funnels may be in a run, each of them. */
+  most: number;
+  /** Largest radius of a funnel. */
+  funnel: number;
+  /** Funnels stay within so many millimetres of the top. */
+  funnels: number;
+  /** Length of track per height that a run should have at least. */
+  worth: number;
 }
 
 export const SIZES: Record<SizeId, SizeSpec> = {
-  s: { id: 's', footprint: 172, height: 128 },
-  m: { id: 'm', footprint: 208, height: 168 },
-  l: { id: 'l', footprint: 244, height: 215 },
+  s: { id: 's', footprint: 172, height: 128, most: 1, funnel: 34, funnels: 84, worth: 3.3 },
+  m: { id: 'm', footprint: 208, height: 168, most: 2, funnel: 40, funnels: 84, worth: 3.3 },
+  l: { id: 'l', footprint: 244, height: 215, most: 2, funnel: 40, funnels: 120, worth: 3.3 },
+  // Wider than most beds, but no higher: its parts stand side by side on several of them.
+  xxl: { id: 'xxl', footprint: 340, height: 250, most: 3, funnel: 40, funnels: 190, worth: 8 },
 };
+
+/** What a run is like if nobody says otherwise. */
+export const USUAL = { size: 'l', colours: 4 } as const;
 
 export interface TrackSpec {
   /** Marble radius. */

@@ -40,6 +40,38 @@ const archive = async (page: Page, press: () => Promise<void>) => {
   return { name, prints, guide: guide ? strFromU8(guide[1]) : '', files: files.map(([n]) => n) };
 };
 
+/** Somebody without a link gets a large run in four colours, and can have a larger one. */
+async function newcomer() {
+  const { page, problems, close } = await openPage({ width: 390, height: 844, touch: true });
+  await playable(page);
+  const first = await page.evaluate(() => ({
+    size: new URLSearchParams(location.hash.slice(1)).get('s'),
+    colours: new URLSearchParams(location.hash.slice(1)).get('c')?.split('.').length,
+    dots: document.querySelectorAll('#workshop-open .dot').length,
+  }));
+  check(
+    'begins with a large run in four colours',
+    first.size === 'l' && first.colours === 4 && first.dots === 4,
+    first,
+  );
+  await page.tap('label:has(input[value=xxl])');
+  await page.waitForFunction(() => location.hash.includes('s=xxl'));
+  await playable(page);
+  const [, wide, deep] = ((await status(page)) ?? '').match(/(\d+) × (\d+) × \d+/) ?? [];
+  check('XXL is larger than a bed', Math.max(Number(wide), Number(deep)) > 256, await status(page));
+  await page.tap('#workshop-open');
+  await page.waitForTimeout(500);
+  const tabs = page.locator('#workshop [role=tab]');
+  let warnings = 0;
+  for (let i = 0; i < (await tabs.count()); i++) {
+    await tabs.nth(i).tap();
+    warnings += await page.locator('#workshop .warning').count();
+  }
+  check('and each of its parts fits one', warnings === 0, warnings);
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
 async function desktop() {
   const { page, problems, close } = await openPage({ hash: '#w=marbleduct&s=l' });
   await playable(page);
@@ -48,7 +80,7 @@ async function desktop() {
   check('saves all prints', run.name === 'marbleduct-marbleduct-l.zip', run.name);
   check(
     'one print per colour, each with a picture',
-    run.prints.length === 3 && run.prints.every((p) => p.items > 0 && p.thumbnail),
+    run.prints.length === 4 && run.prints.every((p) => p.items > 0 && p.thumbnail),
     run.files,
   );
   check('with a guide to put them together', /<img/.test(run.guide) && /flipper/.test(run.guide));
@@ -111,13 +143,13 @@ async function chance(page: Page) {
   const colours = () =>
     page.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('c') ?? '');
   const own = await colours();
-  check('gives a new run its own colours', own.split('.').length === 3, own);
+  check('gives a new run its own colours', own.split('.').length === 4, own);
   await page.click('label:has(#sizes input[value=m]), #sizes label:has(input[value=m])');
   await playable(page);
   check('keeps them for another size', (await colours()) === own);
   await page.click('#mix');
   const mixed = await colours();
-  check('mixes new colours with the die', mixed !== own && mixed.split('.').length === 3, mixed);
+  check('mixes new colours with the die', mixed !== own && mixed.split('.').length === 4, mixed);
   await page.click('#workshop-open');
   await page.click('.mix');
   check('mixes them in the panel as well', (await colours()) !== mixed);
@@ -278,7 +310,7 @@ async function controls() {
 
 /** The run whole, taken apart, on its beds, and step by step. */
 async function views() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
   await playable(page);
   const look = () =>
     page.evaluate(() => {
@@ -331,7 +363,7 @@ async function views() {
 
 /** All settings for colours and prints. */
 async function workshop() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
   await playable(page);
   const ready = () =>
     page.waitForFunction(() => !(document.getElementById('download') as any).disabled, null, {
@@ -391,7 +423,7 @@ async function workshop() {
 /** Everything at the wrong moment: settings while a run grows, stop while its parts are exchanged. */
 /** No marble rolls before the whole run is there with every part in its place. */
 async function patient() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
   // As text: the loader puts names into functions that the page does not know.
   await page.evaluate(`(() => {
     window.seen = { early: 0, first: 0, moving: false };
@@ -459,7 +491,7 @@ async function patient() {
 }
 
 async function nimble() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
   const at = (key: string) => page.locator(`[data-key="${key}"]`);
   const ready = () =>
     page
@@ -779,20 +811,48 @@ async function scrolling() {
   const look = () =>
     page.evaluate(() => {
       const { stage } = (window as any).marbleduct;
-      const { x, y, z } = stage.camera.position.clone().sub(stage.controls.target);
-      const { low, high } = stage.outline(stage.camera.position.clone().normalize(), stage.whole);
+      const from = stage.camera.position.clone().sub(stage.controls.target);
+      const { x, y, z } = from;
+      const seen = stage.outline(from.normalize(), stage.whole, true);
+      const { low, high, left, right } = seen;
+      const { top, bottom } = stage.insets;
+      const run = ((high - low) / 2) * stage.height;
       return {
         at: Math.round(scrollY),
         turn: Math.atan2(y, x),
         tilt: Math.atan2(z, Math.hypot(x, y)),
         zoom: Math.hypot(x, y, z) / stage.whole,
-        run: ((high - low) / 2) * stage.height,
+        run,
+        // How much of the free room it fills, in the direction in which it fits tighter.
+        fills: Math.max(
+          run / (stage.height - top - bottom),
+          (((right - left) / 2) * stage.height) / innerWidth,
+        ),
         scene: document.getElementById('scene')?.offsetHeight ?? 0,
         drop: document.getElementById('drop')?.getBoundingClientRect().top ?? 0,
       };
     });
   const start = await look();
   check('the run fills most of the first window', start.run > 0.55 * 664, start);
+  const steps = [];
+  for (const y of [60, 120, 190, 280, 360, 9999]) {
+    await page.evaluate((y) => scrollTo(0, y), y);
+    await page.waitForTimeout(150);
+    steps.push(await look());
+  }
+  check(
+    'on the way down it fills the room there is',
+    // A few pixels more than all of it are still inside, because there is an edge around the room.
+    steps.every((s) => s.fills > 0.88 && s.fills < 1.03),
+    steps,
+  );
+  check(
+    'it only gets smaller when the controls need the room',
+    steps[1].run > start.run * 0.97 && steps[5].run < start.run * 0.75,
+    [start, steps],
+  );
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(150);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
   const tall = await look();
@@ -803,7 +863,6 @@ async function scrolling() {
   const down = await look();
   check('a finger that moves up scrolls the page', down.at > 120, down);
   check('and does not tilt the run', Math.abs(down.tilt - start.tilt) < 0.02, [start, down]);
-  check('and the run gets smaller', down.run < start.run * 0.9, [start, down]);
   await page.evaluate(() => scrollTo(0, 0));
   await page.waitForTimeout(300);
   const before = await look();
@@ -951,7 +1010,11 @@ async function firstWindow(page: Page, name: string, width: number, height: numb
   await page.screenshot({ path: `out/check-${name}-first.png` });
   const first = await page.evaluate(() => {
     const { stage } = (window as any).marbleduct;
-    const { low, high } = stage.outline(stage.camera.position.clone().normalize(), stage.whole);
+    const from = stage.camera.position.clone().sub(stage.controls.target).normalize();
+    const { low, high, left, right } = stage.outline(from, stage.whole, true);
+    const { top, bottom } = stage.insets;
+    const run = ((high - low) / 2) * stage.height;
+    const wide = ((right - left) / 2) * stage.height;
     stage.renderer.render(stage.scene, stage.view);
     const shown = document.createElement('canvas');
     const { width, height } = stage.renderer.domElement;
@@ -971,21 +1034,22 @@ async function firstWindow(page: Page, name: string, width: number, height: numb
       return height > 0 && top < innerHeight && bottom > 0 && getComputedStyle(e).opacity !== '0';
     });
     return {
-      run: ((high - low) / 2) * (stage.height / innerHeight),
+      run: run / innerHeight,
+      fills: Math.max(run / (stage.height - top - bottom), wide / innerWidth),
       cut,
       seen: seen.map((e) => e.id).sort(),
     };
   });
-  // This run is wider and flatter than most.
-  const least = height > width * 2 ? 0.42 : 0.5;
-  check(`${name}: the run comes first`, first.run >= least, first);
+  // This run is wider and flatter than most, so on a tall phone the sides are what stops it.
+  const least = height > width * 2 ? 0.38 : 0.46;
+  check(`${name}: the run comes first`, first.run >= least && first.fills > 0.9, first);
   check(`${name}: all of it can be seen`, first.cut === 0, first);
   check(`${name}: only the marble is there`, first.seen.join() === 'down,drop', first.seen);
 }
 
 /** The visits, by what they look at. */
 const GROUPS: Record<string, (() => Promise<void>)[]> = {
-  visit: [desktop, keyboard],
+  visit: [desktop, keyboard, newcomer],
   play: [hasty, rough, controls, scrolling],
   workshop: [views, patient, workshop, nimble],
   offline: [

@@ -2,7 +2,7 @@ import { SIZES, type SizeId, trackSpec } from '../src/core/params.ts';
 import { planRun } from '../src/core/planner.ts';
 
 const n = Number(process.argv[2] ?? 40);
-for (const id of ['s', 'm', 'l'] as SizeId[]) {
+for (const id of ['s', 'm', 'l', 'xxl'] as SizeId[]) {
   let ok = 0;
   let len = 0;
   const kinds: Record<string, number> = {};
