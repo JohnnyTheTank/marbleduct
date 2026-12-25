@@ -4,7 +4,7 @@
  * The collider is the exported mesh itself, not a simplified stand-in, so what the simulation passes is
  * what the printer makes. Rapier works in centimetres here, everything outside in millimetres.
  */
-import RAPIER from '@dimforge/rapier3d-compat';
+import type { RigidBody, World } from '@dimforge/rapier3d-compat';
 import type { MeshData } from './geometry.ts';
 import type { Plan } from './types.ts';
 
@@ -12,9 +12,14 @@ export const SIM_DT = 1 / 600;
 const CM = 0.1;
 const GRAVITY = 981;
 
+/** Loaded on demand, so that both workers of the page share one file. */
+let RAPIER: typeof import('@dimforge/rapier3d-compat').default;
 let ready: Promise<void> | null = null;
 export function loadPhysics(): Promise<void> {
-  ready ??= RAPIER.init();
+  ready ??= import('@dimforge/rapier3d-compat').then((module) => {
+    RAPIER = module.default;
+    return RAPIER.init();
+  });
   return ready;
 }
 
@@ -31,12 +36,12 @@ export const DEFAULT_SURFACE: Surface = { friction: 0.35, restitution: 0.3, roll
 const GLASS_FRICTION = 0.15;
 
 export interface Marble {
-  body: RAPIER.RigidBody;
+  body: RigidBody;
   radius: number;
 }
 
 export class MarbleWorld {
-  readonly world: RAPIER.World;
+  readonly world: World;
   readonly marbles: Marble[] = [];
   private readonly surface: Surface;
   private readonly spin = { x: 0, y: 0, z: 0 };

@@ -58,6 +58,7 @@ async function measure(label: string, seconds: number) {
     `| frame p50 ${q(r.deltas, 0.5)} p99 ${q(r.deltas, 0.99)} max ${q(r.deltas, 1)} ms`,
     `| cpu p50 ${q(r.cpu, 0.5)} p99 ${q(r.cpu, 0.99)}`,
     `| gpu ${q(r.gpu, 0.5)} ms | over 9.3 ms: ${late} of ${r.deltas.length}`,
+    `| slowest after ${(r.deltas.slice(0, r.deltas.indexOf(Math.max(...r.deltas)) + 1).reduce((a: number, b: number) => a + b, 0) / 1000).toFixed(2)} s`,
     `| marbles ${r.marbles} | pixel ratio ${r.ratio.toFixed(2)}`,
   );
 }
