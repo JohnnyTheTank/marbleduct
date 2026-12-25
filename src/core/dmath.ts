@@ -75,3 +75,13 @@ export function smooth(t: number): number {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
 }
+
+/** Area of a closed ring, negative if it runs clockwise. */
+export function signedArea(ring: readonly (readonly [number, number])[]): number {
+  let sum = 0;
+  ring.forEach(([x, y], i) => {
+    const [u, v] = ring[(i + 1) % ring.length];
+    sum += x * v - u * y;
+  });
+  return sum / 2;
+}

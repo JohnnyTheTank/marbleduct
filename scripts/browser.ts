@@ -2,6 +2,9 @@
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 
+/** What GitHub is said to have counted in the checks. */
+export const STARS = 128;
+
 export interface OpenOptions {
   hash?: string;
   width?: number;
@@ -13,6 +16,8 @@ export interface OpenOptions {
   reducedMotion?: boolean;
   /** A phone: fingers instead of a mouse. */
   touch?: boolean;
+  /** For pictures that others will see: no number of stars, because it would be made up. */
+  published?: boolean;
   /** Runs before the page is opened, to get between it and the network. */
   prepare?: (page: Page) => Promise<void>;
 }
@@ -41,6 +46,10 @@ export async function openPage(options: OpenOptions = {}) {
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`);
   });
   page.on('pageerror', (e) => problems.push(`exception: ${e.message}`));
+  // Checks ask nobody outside, and the number of stars is always the same.
+  await context.route('https://api.github.com/**', (route) =>
+    route.fulfill({ json: options.published ? {} : { stargazers_count: STARS } }),
+  );
   await options.prepare?.(page);
   await page.goto(`http://127.0.0.1:${port}/${hash}`);
   return {
@@ -54,4 +63,4 @@ export async function openPage(options: OpenOptions = {}) {
 }
 
 export const playable = (page: Page) =>
-  page.waitForFunction(() => (window as any).marbleduct?.isPlayable(), null, { timeout: 20_000 });
+  page.waitForFunction(() => (window as any).marbleduct?.isPlayable(), null, { timeout: 60_000 });

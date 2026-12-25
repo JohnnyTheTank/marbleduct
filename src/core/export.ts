@@ -1,5 +1,4 @@
 import { strToU8, zipSync } from 'fflate';
-import type { Parts } from './generate.ts';
 import type { MeshData } from './geometry.ts';
 
 export interface ExportPart {
@@ -11,39 +10,18 @@ export interface ExportPart {
   color: string;
 }
 
-/** The parts of a run, ready for `to3mf`. */
-export function exportParts(word: string, parts: Parts, colors: [string, string]): ExportPart[] {
-  const object = `Marble run "${word}"`;
-  const out = [{ name: 'Run', object, mesh: parts.run, color: colors[0] }];
-  if (parts.letters) out.push({ name: 'Letters', object, mesh: parts.letters, color: colors[1] });
-  if (parts.flipper) {
-    const { mesh, at } = parts.flipper;
-    const name = 'Flipper, goes onto the pin';
-    out.push({ name, object: name, mesh: layDown(mesh, at), color: colors[1] });
-  }
-  return out;
-}
-
-/** Turns a part over, so that its flat top lies on the bed, with its middle at the given spot. */
-function layDown(mesh: MeshData, [x, y]: [number, number]): MeshData {
-  const positions = mesh.positions.slice();
-  const min = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
-  const max = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  positions.forEach((v, i) => {
-    if (i % 3 < 2) min[i % 3] = Math.min(min[i % 3], v);
-    max[i % 3] = Math.max(max[i % 3], v);
-  });
-  for (let i = 0; i < positions.length; i += 3) {
-    positions[i] += x - (min[0] + max[0]) / 2;
-    positions[i + 1] = y - (positions[i + 1] - (min[1] + max[1]) / 2);
-    positions[i + 2] = max[2] - positions[i + 2];
-  }
-  return { positions, indices: mesh.indices };
-}
-
 export interface ExportInfo {
   title: string;
   description: string;
+}
+
+export interface ExportLayout {
+  /** Corner of the bed. Without it, the parts are moved into the corner themselves. */
+  corner?: [number, number];
+  /** Objects that need a brim, because they are high and have a small foot. */
+  brims?: ReadonlySet<string>;
+  /** All filaments in their order, if there are more than the parts show. */
+  filaments?: string[];
 }
 
 const ENTITIES: Record<string, string> = {
@@ -66,7 +44,12 @@ const number = (x: number) => {
  * Writes a 3MF in which every object is an assembly of its parts, all in their places. Slicers move
  * whole objects only, so letters stay on their desk whatever happens to the plate.
  */
-export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Array): Uint8Array {
+export function to3mf(
+  parts: ExportPart[],
+  info: ExportInfo,
+  thumbnail?: Uint8Array,
+  layout: ExportLayout = {},
+): Uint8Array {
   let x0 = Number.POSITIVE_INFINITY;
   let y0 = Number.POSITIVE_INFINITY;
   let z0 = Number.POSITIVE_INFINITY;
@@ -77,6 +60,7 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
       z0 = Math.min(z0, mesh.positions[i + 2]);
     }
   }
+  if (layout.corner) [x0, y0, z0] = [...layout.corner, 0];
   const xml: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>\n',
     '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n',
@@ -132,7 +116,7 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
     ),
     '3D/3dmodel.model': strToU8(xml.join('')),
   };
-  files['Metadata/model_settings.config'] = strToU8(slicerSettings(parts, objects));
+  files['Metadata/model_settings.config'] = strToU8(slicerSettings(parts, objects, layout));
   if (thumbnail?.length) files['Metadata/thumbnail.png'] = thumbnail;
   return zipSync(files, { level: 6 });
 }
@@ -141,31 +125,31 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
  * Bambu Studio and Orca Slicer take the filament of a part from this file of theirs instead of its
  * colour; other readers skip it. Filament 1 is the first colour, filament 2 the second, and so on.
  */
-function slicerSettings(parts: ExportPart[], objects: string[]): string {
-  const colors = [...new Set(parts.map((p) => p.color))];
+function slicerSettings(parts: ExportPart[], objects: string[], layout: ExportLayout): string {
+  const colors = layout.filaments ?? [...new Set(parts.map((p) => p.color))];
+  const filament = (color: string) => colors.indexOf(color) + 1;
   const meta = (key: string, value: string | number) =>
     `<metadata key="${key}" value="${escapeXml(String(value))}"/>`;
   const list = objects.map((object, i) => {
     const mine = parts.filter((p) => p.object === object);
     const inside = mine.map(
       (p) =>
-        `<part id="${parts.indexOf(p) + 2}" subtype="normal_part">${meta('name', p.name)}${meta('extruder', colors.indexOf(p.color) + 1)}</part>`,
+        `<part id="${parts.indexOf(p) + 2}" subtype="normal_part">${meta('name', p.name)}${meta('extruder', filament(p.color))}</part>`,
     );
-    return `<object id="${parts.length + 2 + i}">${meta('name', object)}${meta('extruder', colors.indexOf(mine[0].color) + 1)}${inside.join('')}</object>`;
+    const brim = layout.brims?.has(object)
+      ? meta('brim_type', 'outer_only') + meta('brim_width', 5)
+      : '';
+    return `<object id="${parts.length + 2 + i}">${meta('name', object)}${meta('extruder', filament(mine[0].color))}${brim}${inside.join('')}</object>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?>\n<config>${list.join('')}</config>\n`;
 }
 
-/** Binary STL with all parts in their places. */
-export function toStl(parts: ExportPart[]): Uint8Array {
-  const total = parts.reduce((sum, p) => sum + p.mesh.indices.length / 3, 0);
+/** Binary STL. */
+export function toStl(mesh: MeshData): Uint8Array {
+  const total = mesh.indices.length / 3;
   const out = new DataView(new ArrayBuffer(84 + total * 50));
   out.setUint32(80, total, true);
-  let o = 84;
-  for (const { mesh } of parts) {
-    writeFacets(out, o, mesh);
-    o += (mesh.indices.length / 3) * 50;
-  }
+  writeFacets(out, 84, mesh);
   return new Uint8Array(out.buffer);
 }
 

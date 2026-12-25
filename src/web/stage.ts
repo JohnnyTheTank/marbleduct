@@ -1,7 +1,9 @@
 /** Everything that is drawn: the run, the marbles, the ground and the camera. */
 import {
-  BufferAttribute,
-  BufferGeometry,
+  Box3,
+  type BufferAttribute,
+  type BufferGeometry,
+  CanvasTexture,
   Color,
   Data3DTexture,
   DepthTexture,
@@ -9,32 +11,40 @@ import {
   DynamicDrawUsage,
   FrontSide,
   GLSL3,
+  Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   type IUniform,
   LessEqualCompare,
   LinearFilter,
-  MathUtils,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   NearestFilter,
   OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
+  Raycaster,
   RedFormat,
   Scene,
   ShaderMaterial,
   SphereGeometry,
+  SRGBColorSpace,
   UnsignedByteType,
+  Vector2,
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { RenderMesh, SkyVolume } from './bake.ts';
+import { MAX_COLOURS, SLOTS } from '../core/paint.ts';
+import { STILL } from '../core/pose.ts';
+import type { SkyVolume } from './bake.ts';
 import { Pace } from './pace.ts';
 import type { Palette } from './palettes.ts';
+import { type Piece, Pieces } from './pieces.ts';
 import { type PhysicsFrame, type RunSummary, STRIDE } from './protocol.ts';
+import { type Pose, RIDE_LEAD, RIDE_SPEED, Ride } from './ride.ts';
 import {
   depthFragment,
   groundFragment,
@@ -45,6 +55,7 @@ import {
   runVertex,
   withColorSpace,
 } from './shaders.ts';
+import type { Arrangement } from './views.ts';
 
 const SUN = new Vector3(-0.5, -0.46, 0.8).normalize();
 const SUN_MAP = 2048;
@@ -53,13 +64,16 @@ const MAX_DOTS = 700;
 const BALL_CELL = 5;
 const GROW_SECONDS = 1.7;
 const ORBIT_FOV = 26;
+/** On the ride; narrow windows get more, so that the marble does not slip out sideways. */
 const RIDE_FOV = 74;
-/** How far the camera follows behind the marble, and the stretch of its trail that is averaged, in mm. */
-const RIDE_BEHIND = 31;
-const RIDE_BLUR = 10;
-/** Height of the camera above the marble's trail: under arches and in the open. */
-const RIDE_LOW = 8.5;
-const RIDE_HIGH = 20;
+const RIDE_FOV_MAX = 96;
+const RIDE_SIDE = Math.tan((28 * Math.PI) / 180);
+/** Seconds the camera takes to a marble and back. */
+const FLIGHT = 1.3;
+/** The ride ends when its marble has been in the bowl for this many states of the physics. */
+const REST = 100;
+/** How far the physics runs ahead of the picture, in ms. */
+const LEAD = 90;
 
 export interface FrameStats {
   /** Refresh interval of the display in ms, as far as it can be told. */
@@ -86,6 +100,10 @@ export class Stage {
   /** Called with the finished run once it has grown to its full height. */
   onGrown: (() => void) | null = null;
   onRideEnd: (() => void) | null = null;
+  /** Asks for the physics: the moment that is shown and the one to simulate up to, in ms. */
+  onAdvance: ((now: number, until: number) => void) | null = null;
+  /** Called with what there is to hear in the picture: hits, and the rolling speeds in m/s. */
+  onHear: ((hits: number[], rolling: number) => void) | null = null;
   onFrame: ((stats: FrameStats) => void) | null = null;
   calm = false;
 
@@ -99,10 +117,9 @@ export class Stage {
   private readonly sunTarget: WebGLRenderTarget;
   private readonly shared: Record<string, IUniform>;
 
-  private readonly run: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly sunRun: Mesh<BufferGeometry, ShaderMaterial>;
-  /** The flipper of the switch; the only printed part that moves. */
-  private readonly flipper: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly pieces = new Pieces();
+  /** The print beds that the pieces lie on. */
+  private readonly beds = new Group();
   private readonly runSolid: ShaderMaterial;
   private readonly runGrowing: ShaderMaterial;
   private readonly depthSolid: ShaderMaterial;
@@ -115,17 +132,36 @@ export class Stage {
   private ballDims = [1, 1, 1];
   private ballDirty = false;
 
-  private bounds = { center: new Vector3(0, 0, 60), radius: 150, height: 120 };
-  /** Distance from the axis and height of everything the run passes while it turns. */
-  private hull: [number, number][] = [
-    [120, 0],
-    [120, 120],
-  ];
+  /** Room that is in the picture right now. */
+  private bounds: Bounds = { center: new Vector3(0, 0, 60), radius: 150, height: 120 };
+  /** What the picture is made for, and the same for the run when it is put together. */
+  private scope: Scope = {
+    bounds: this.bounds,
+    hull: [
+      [120, 0],
+      [120, 120],
+    ],
+    corners: null,
+  };
+  private home: Scope = this.scope;
+  /** How the pieces are arranged; null while the run is put together. */
+  private arrangement: Arrangement | null = null;
+  /** The way of the camera from one arrangement to the next. */
+  private shot: { from: Shot; to: Shot; seconds: number; passed: number } | null = null;
+  /** Lies flat on the table, so it is looked at from above and does not turn. */
+  private flat = false;
+  onArranged: (() => void) | null = null;
   /** Distance of the camera that shows the whole run. */
   private whole = 400;
   /** Shift of the picture, in halves of the window's height. */
   private lift = 0;
+  /** Middle of the free part of the window, in pixels from the middle of the window. */
+  private middleX = 0;
+  private middleY = 0;
   private near = false;
+  private readonly raycaster = new Raycaster();
+  /** A click on a part of the run, with the slot of its colour. */
+  onPick: ((slot: number) => void) | null = null;
   /** Tells whether the run reaches behind the controls. */
   onNear: ((near: boolean) => void) | null = null;
   private summary: RunSummary | null = null;
@@ -139,17 +175,38 @@ export class Stage {
 
   private frames: PhysicsFrame[] = [];
   private palette: Palette | null = null;
+  private tints: readonly string[] = [];
   private readonly glass = new Float32Array(9);
   private readonly ribbon = new Float32Array(9);
 
+  /** The marbles have a clock of their own, in ms. It can stand still or go slower than ours. */
+  private clock = 0;
+  private speed = 1;
+  private halted = false;
+
   private riding = false;
-  private rideBlend = 0;
   private rideId = -1;
-  private trail: number[] = [];
-  private readonly ridePosition = new Vector3();
-  private readonly rideTarget = new Vector3();
-  private rideFresh = true;
-  private rideLift = RIDE_LOW;
+  /** The ride on the marble that was picked, and the moment of it that is shown. */
+  private ride: Ride | null = null;
+  private rideMoment = 0;
+  private rideFrom = 0;
+  private rideFed = 0;
+  private rideLost = false;
+  /** Whom the camera follows; null if it circles around the run. */
+  private subject: Ride | null = null;
+  /** Where the camera left for its subject, and how much of the way it has made. */
+  private readonly origin = { position: new Vector3(), yaw: 0, pitch: 0, blend: 0 };
+  private flight = 1;
+  private readonly eye = new Vector3();
+  /**
+   * Directions in radians: of the camera now, to the run and behind the marble. Full turns count, so
+   * that it never spins back.
+   */
+  private readonly look = { yaw: 0, pitch: 0 };
+  private readonly middle = { yaw: 0, pitch: 0 };
+  private readonly aim = { yaw: 0, pitch: 0 };
+  /** 0 around the run, 1 behind a marble. */
+  private rideBlend = 0;
 
   private lastTime = 0;
   private maxPixelRatio = 2;
@@ -161,6 +218,7 @@ export class Stage {
   private touched = 0;
   /** On the way back to the front, where the word on the desk can be read. */
   private homing = false;
+  private goal = FIRST_VIEW;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({
@@ -200,8 +258,12 @@ export class Stage {
       sunDir: { value: SUN },
       sunTexel: { value: 1 / SUN_MAP },
       groundColor: { value: new Color() },
-      runColor: { value: new Color() },
-      signColor: { value: new Color() },
+      lit: { value: 0 },
+      apart: { value: 0 },
+      stripes: { value: 0 },
+      stripeFrom: { value: new Float32Array(MAX_COLOURS) },
+      stripeTint: { value: Array.from({ length: MAX_COLOURS }, () => new Color()) },
+      tints: { value: Array.from({ length: SLOTS }, () => new Color()) },
       layerHeight: { value: 0.32 },
       growTo: { value: 0 },
       strength: { value: 1 },
@@ -228,15 +290,8 @@ export class Stage {
     this.depthSolid = material(runVertex, depthFragment, { side: DoubleSide, ...biased });
     this.depthGrowing = material(runVertex, depthFragment, { ...grow, ...biased });
 
-    this.run = new Mesh(new BufferGeometry(), this.runSolid);
-    this.run.visible = false;
-    this.run.frustumCulled = false;
-    this.sunRun = new Mesh(this.run.geometry, this.depthSolid);
-    this.sunRun.frustumCulled = false;
-    this.sunScene.add(this.sunRun);
-    this.flipper = new Mesh(new BufferGeometry(), this.runSolid);
-    this.flipper.visible = false;
-    this.flipper.frustumCulled = false;
+    this.pieces.group.visible = false;
+    this.sunScene.add(this.pieces.shadows);
     this.ground = new Mesh(
       new PlaneGeometry(1, 1),
       material(groundVertex, groundFragment, { transparent: true, depthWrite: false }),
@@ -248,7 +303,7 @@ export class Stage {
     const glassMaterial = material(marbleVertex, marbleFragment);
     this.marbles = new Instances(new SphereGeometry(1, 56, 36), glassMaterial, MAX_MARBLES);
     this.dots = new Instances(new SphereGeometry(1, 10, 6), glassMaterial, MAX_DOTS);
-    this.scene.add(this.run, this.flipper, this.marbles.mesh, this.dots.mesh, this.ground);
+    this.scene.add(this.pieces.group, this.marbles.mesh, this.dots.mesh, this.beds, this.ground);
 
     this.camera.up.set(0, 0, 1);
     this.view.up.set(0, 0, 1);
@@ -267,6 +322,17 @@ export class Stage {
     this.controls.addEventListener('end', () => {
       this.touched = performance.now();
     });
+    // A click stays where it is, everything else turns the run.
+    let pressed: { x: number; y: number; at: number } | null = null;
+    canvas.addEventListener('pointerdown', (event) => {
+      pressed = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    });
+    canvas.addEventListener('pointerup', (event) => {
+      if (!pressed || !this.onPick || event.timeStamp - pressed.at > 500) return;
+      if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 6) return;
+      const slot = this.slotAt(event.clientX, event.clientY);
+      if (slot !== null) this.onPick(slot);
+    });
     // The shaders read the shadow map from the first frame on, so it has to exist by then.
     this.renderer.setRenderTarget(this.sunTarget);
     this.renderer.clear();
@@ -283,28 +349,64 @@ export class Stage {
       color.set(glass).toArray(this.glass, i * 3);
       color.set(ribbon).toArray(this.ribbon, i * 3);
     });
-    if (!this.run.visible || this.growing === 'down') return;
-    this.paintRun();
+  }
+
+  /** The colour of every slot. A run that is `leaving` keeps its old ones until it is gone. */
+  setTints(hexes: readonly string[], leaving = false): void {
+    this.tints = hexes;
+    if (this.visible && !leaving && this.growing !== 'down') this.paintRun();
+  }
+
+  /** Stripes of colour from the given heights on; without any, every slot has its own colour. */
+  setStripes(changes: readonly { z: number; hex: string }[]): void {
+    this.shared.stripes.value = changes.length;
+    changes.forEach(({ z, hex }, i) => {
+      (this.shared.stripeFrom.value as Float32Array)[i] = z;
+      (this.shared.stripeTint.value as Color[])[i].set(hex);
+    });
+  }
+
+  /** Lets some slots stand out from the others. */
+  highlight(slots: readonly number[]): void {
+    this.shared.lit.value = slots.reduce((mask, slot) => mask | (1 << slot), 0);
+  }
+
+  private get visible(): boolean {
+    return this.pieces.group.visible;
+  }
+
+  /** The slot of the part under a point of the window, if there is one. */
+  private slotAt(x: number, y: number): number | null {
+    if (!this.visible || this.growing) return null;
+    const point = new Vector2((x / this.width) * 2 - 1, 1 - (y / this.height) * 2);
+    this.raycaster.setFromCamera(point, this.view);
+    const hit = this.pieces.hit(this.raycaster);
+    if (!hit?.face) return null;
+    const facing = (hit.object as Mesh).geometry.getAttribute('facing') as BufferAttribute;
+    return facing.array[hit.face.a * 4 + 3];
   }
 
   private paintRun(): void {
-    if (!this.palette) return;
-    (this.shared.runColor.value as Color).set(this.palette.run);
-    (this.shared.signColor.value as Color).set(this.palette.sign);
+    const colors = this.shared.tints.value as Color[];
+    this.tints.forEach((hex, i) => {
+      colors[i].set(hex);
+    });
   }
 
   resize(width: number, height: number, insets = this.insets): void {
     const sharpest = Math.min(window.devicePixelRatio || 1, 2);
+    const old = this.insets;
+    this.insets = insets;
     // A new size clears the picture, so it is only set if it is new.
     if (width !== this.width || height !== this.height || sharpest !== this.maxPixelRatio) {
       this.width = width;
       this.height = height;
       this.maxPixelRatio = sharpest;
       this.applyPixelRatio(sharpest);
+      this.frame(false, this.zoom);
+    } else if (Object.keys(old).some((k) => old[k as Side] !== insets[k as Side])) {
+      this.travel(this.shot ? this.shot.seconds - this.shot.passed : 0.5);
     }
-    this.insets = insets;
-    const zoom = this.camera.position.distanceTo(this.controls.target) / this.whole;
-    this.frame(false, zoom);
   }
 
   private applyPixelRatio(ratio: number): void {
@@ -320,8 +422,8 @@ export class Stage {
     this.pathFade = 1;
     this.endRide();
     this.clearMarbles();
-    this.homing = this.summary !== null && this.touched !== Number.POSITIVE_INFINITY;
-    if (this.run.visible) {
+    this.goHome();
+    if (this.visible) {
       this.growing = 'down';
       this.useGrowing(true);
     }
@@ -332,20 +434,28 @@ export class Stage {
     this.pending = next;
   }
 
-  private install({ mesh, flipper, sky, run }: Scenery): void {
+  /** Exchanges the pieces for others that look the same when they are put together. */
+  swap(pieces: readonly Piece[], floor: number): void {
+    if (this.pending) this.pending = { ...this.pending, pieces };
+    if (this.pending || !this.summary) return;
+    const { spin } = this.pieces;
+    this.pieces.set(pieces, this.summary.forks[0] ?? null, ...this.materials);
+    this.pieces.spin = spin;
+    this.pieces.turn();
+    this.ground.position.z = floor;
+    this.sunDirty = true;
+  }
+
+  private install({ pieces, sky, run }: Scenery): void {
     this.pending = null;
     this.summary = run;
-    this.run.geometry.dispose();
-    this.run.geometry = geometryOf(mesh);
-    this.sunRun.geometry = this.run.geometry;
-    this.flipper.geometry.dispose();
-    this.flipper.geometry = flipper ? geometryOf(flipper) : new BufferGeometry();
-    this.flipper.visible = flipper !== null;
-    const [fork] = run.forks;
-    if (fork) {
-      this.flipper.position.set(fork.x, fork.y, fork.z);
-      this.flipper.rotation.z = fork.h;
-    }
+    this.arrangement = null;
+    this.shot = null;
+    this.flat = false;
+    this.pieces.spin = 0;
+    this.pieces.set(pieces, run.forks[0] ?? null, ...this.materials);
+    this.beds.clear();
+    this.shared.apart.value = 0;
     this.paintRun();
 
     (this.shared.sky.value as Data3DTexture).dispose();
@@ -362,28 +472,25 @@ export class Stage {
     (this.shared.ballsSize.value as Vector3).fromArray(this.ballDims).multiplyScalar(BALL_CELL);
 
     const [w, d, h] = run.dimensions;
-    this.bounds.center.set((run.min[0] + run.max[0]) / 2, (run.min[1] + run.max[1]) / 2, h / 2);
-    this.bounds.radius = Math.hypot(w, d, h) / 2;
-    this.bounds.height = h;
+    const center = new Vector3((run.min[0] + run.max[0]) / 2, (run.min[1] + run.max[1]) / 2, h / 2);
     const slabs = Array.from({ length: 9 }, () => 0);
-    for (let i = 0; i < mesh.positions.length; i += 3) {
-      const slab = Math.max(0, Math.min(8, Math.round((mesh.positions[i + 2] / h) * 8)));
-      const x = mesh.positions[i] - this.bounds.center.x;
-      const y = mesh.positions[i + 1] - this.bounds.center.y;
-      slabs[slab] = Math.max(slabs[slab], Math.hypot(x, y));
+    const { positions } = pieces[0].mesh;
+    for (let i = 0; i < positions.length; i += 3) {
+      const slab = Math.max(0, Math.min(8, Math.round((positions[i + 2] / h) * 8)));
+      const out = Math.hypot(positions[i] - center.x, positions[i + 1] - center.y);
+      slabs[slab] = Math.max(slabs[slab], out);
     }
-    this.hull = slabs.map((r, i) => [r, (h * i) / 8]);
-    this.fitSun();
-    const reach = this.bounds.radius * 2 + h * 2;
-    this.ground.scale.set(1, 1, 1);
-    this.ground.geometry.dispose();
-    this.ground.geometry = new PlaneGeometry(reach * 2, reach * 2).translate(
-      this.bounds.center.x,
-      this.bounds.center.y,
-      0,
-    );
+    this.home = {
+      bounds: { center, radius: Math.hypot(w, d, h) / 2, height: h },
+      hull: slabs.map((r, i) => [r, (h * i) / 8]),
+      corners: null,
+    };
+    this.scope = this.home;
+    this.bounds = { ...this.home.bounds, center: center.clone() };
+    this.cover();
+    this.ground.position.z = 0;
     this.ground.visible = true;
-    this.run.visible = true;
+    this.pieces.group.visible = true;
     this.grown = 0;
     this.growing = 'up';
     this.useGrowing(true);
@@ -391,10 +498,172 @@ export class Stage {
     this.frame(false);
   }
 
+  /** Lets sun and ground reach everything that is in the picture. */
+  private cover(): void {
+    const { center, radius, height } = this.bounds;
+    this.fitSun();
+    this.ground.position.setX(center.x).setY(center.y);
+    this.ground.scale.setScalar(4 * (radius + height));
+  }
+
+  /** Whether the whole run is there, with every piece in its place. */
+  get together(): boolean {
+    const { summary, pending, growing, arrangement, pieces } = this;
+    return summary !== null && !pending && !growing && !arrangement && !pieces.moving;
+  }
+
+  /**
+   * Moves the pieces somewhere else and the camera to where all of them can be seen. `null` puts the
+   * run together again. Without `seconds` it is done at once, with `soft` it follows a hand.
+   * `onArranged` tells when everything has arrived.
+   */
+  arrange(next: Arrangement | null, { seconds = 1.2, soft = false, flat = false } = {}): void {
+    if (!this.summary) return;
+    if (!next && !this.arrangement) return;
+    const before = this.arrangement ?? next;
+    const target = next ?? {
+      poses: before?.poses.map(() => STILL) ?? [],
+      shown: before?.shown.map(() => true) ?? [],
+      beds: [],
+      bed: 0,
+      floor: Math.min(0, before?.floor ?? 0),
+    };
+    const time = this.calm ? 0 : seconds;
+    const away = next?.poses.some((p) => p !== STILL) ?? false;
+    this.arrangement = next;
+    this.pieces.rests = next !== null;
+    this.pieces.arrange(target, time, soft, away ? 0.3 : 0);
+    this.endRide();
+    this.layBeds(target);
+    this.ground.position.z = next ? target.floor : 0;
+    if (flat !== this.flat) {
+      this.flat = flat;
+      this.goHome();
+    }
+
+    this.scope = away && next ? this.scopeOf(next, flat) : this.home;
+    this.travel(time, away ? 1 : 0);
+    this.sunDirty = true;
+    if (time === 0) this.onArranged?.();
+  }
+
+  /** Takes the camera from where it is to where it shows its scope best. */
+  private travel(seconds: number, apart = this.shot?.to.apart ?? this.apart): void {
+    const direction = this.homing
+      ? this.goal
+      : new Vector3().subVectors(this.camera.position, this.controls.target);
+    const { bounds, whole, lift, middleX, middleY } = this;
+    const from: Shot = { ...bounds, whole, lift, middleX, middleY, apart: this.apart };
+    const to: Shot = { ...this.scope.bounds, ...this.fit(direction), apart };
+    this.shot = { from, to, seconds: this.calm ? 0 : seconds, passed: 0 };
+    this.show(0);
+  }
+
+  /** What has to be in the picture of an arrangement. */
+  private scopeOf(next: Arrangement, flat: boolean): Scope {
+    const points = this.pieces.outline(next);
+    const half = next.bed / 2;
+    for (const [x, y] of next.beds)
+      for (const [i, j] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ])
+        points.push(new Vector3(x + i * half, y + j * half, 0));
+    const box = new Box3().setFromPoints(points);
+    const center = box.getCenter(new Vector3());
+    const size = box.getSize(new Vector3());
+    return {
+      bounds: { center, radius: size.length() / 2, height: size.z },
+      hull: points.map((p) => [Math.hypot(p.x - center.x, p.y - center.y), p.z]),
+      corners: flat ? points : null,
+    };
+  }
+
+  private get apart(): number {
+    return this.shared.apart.value as number;
+  }
+
+  private get zoom(): number {
+    return this.camera.position.distanceTo(this.controls.target) / this.whole;
+  }
+
+  /** The camera at some point on its way to the next shot. */
+  private show(dt: number): void {
+    if (!this.shot) return;
+    const { from, to, seconds } = this.shot;
+    this.shot.passed += dt;
+    const t = seconds > 0 ? Math.min(1, this.shot.passed / seconds) : 1;
+    const k = t * t * (3 - 2 * t);
+    const mix = (key: Exclude<keyof Shot, 'center'>) => from[key] + (to[key] - from[key]) * k;
+    const direction = LOOK.subVectors(this.camera.position, this.controls.target).normalize();
+    const { zoom } = this;
+    this.bounds = {
+      center: new Vector3().lerpVectors(from.center, to.center, k),
+      radius: mix('radius'),
+      height: mix('height'),
+    };
+    this.whole = mix('whole');
+    this.lift = mix('lift');
+    this.middleX = mix('middleX');
+    this.middleY = mix('middleY');
+    this.shared.apart.value = mix('apart');
+    this.stand(direction, zoom);
+    // Sun and ground only care for what is in the picture, not for where it is seen from.
+    const still = from.radius === to.radius && from.height === to.height;
+    if (!still || from.center.distanceTo(to.center) > 0.1) this.cover();
+    if (t >= 1) this.shot = null;
+  }
+
+  /** Puts the camera into a direction from the middle of the picture. */
+  private stand(direction: Vector3, zoom: number): void {
+    const { center, radius } = this.bounds;
+    this.controls.target.copy(center);
+    this.controls.minDistance = radius * 0.5;
+    this.controls.maxDistance = this.whole * 2;
+    this.camera.position.copy(center).addScaledVector(direction, this.whole * zoom);
+  }
+
+  private layBeds({ beds, bed }: Arrangement): void {
+    for (const m of [...this.beds.children] as Mesh<PlaneGeometry, MeshBasicMaterial>[]) {
+      m.geometry.dispose();
+      m.material.map?.dispose();
+      m.material.dispose();
+    }
+    this.beds.clear();
+    const { palette } = this;
+    if (!palette) return;
+    beds.forEach(([x, y], i) => {
+      const material = new MeshBasicMaterial({
+        map: bedPicture(palette, bed, String(i + 1)),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0,
+      });
+      const mesh = new Mesh(new PlaneGeometry(bed, bed), material);
+      mesh.position.set(x, y, -0.2);
+      mesh.renderOrder = 1;
+      this.beds.add(mesh);
+    });
+  }
+
+  private updateArrangement(dt: number): void {
+    for (const m of this.beds.children as Mesh<PlaneGeometry, MeshBasicMaterial>[])
+      m.material.opacity = Math.min(1, m.material.opacity + dt * 2.5);
+    this.show(dt);
+    if (!this.pieces.tick(dt)) return;
+    this.sunDirty = true;
+    if (!this.pieces.moving) this.onArranged?.();
+  }
+
+  private get materials(): [ShaderMaterial, ShaderMaterial] {
+    return this.growing ? [this.runGrowing, this.depthGrowing] : [this.runSolid, this.depthSolid];
+  }
+
   private useGrowing(on: boolean): void {
-    this.run.material = on ? this.runGrowing : this.runSolid;
-    this.flipper.material = this.run.material;
-    this.sunRun.material = on ? this.depthGrowing : this.depthSolid;
+    if (on) this.pieces.wear(this.runGrowing, this.depthGrowing);
+    else this.pieces.wear(this.runSolid, this.depthSolid);
     this.sunDirty = true;
   }
 
@@ -433,22 +702,37 @@ export class Stage {
     return hi;
   }
 
-  /** Puts the whole run into the free part of the window, or as close as it was looked at. */
-  private frame(first: boolean, zoom = 1): void {
+  /** Width of the free part of the window compared to its height. */
+  get wide(): number {
     const { top, right, bottom, left } = this.insets;
-    const w = Math.max(80, this.width - left - right);
-    const h = Math.max(80, this.height - top - bottom);
+    return Math.max(80, this.width - left - right) / Math.max(80, this.height - top - bottom);
+  }
+
+  /** How to see the whole scope in the free part of the window. */
+  private fit(from: Vector3): Pick<Shot, 'whole' | 'lift' | 'middleX' | 'middleY'> {
+    const { top, right, bottom, left } = this.insets;
+    // Beds have corners, which look cut off when they touch the window.
+    const free = this.scope.corners ? 0.94 : 1;
+    const w = Math.max(80, this.width - left - right) * free;
+    const h = Math.max(80, this.height - top - bottom) * free;
+    const direction = from.clone().normalize();
+    const whole = this.distanceFor(direction, h / this.height, w / this.height);
+    const { low, high } = this.outline(direction, whole);
+    const lift = (low + high) / 2;
+    return { whole, lift, middleX: (right - left) / 2, middleY: (bottom - top) / 2 };
+  }
+
+  /** Puts the whole run into the picture at once, or as close as it was looked at. */
+  private frame(first: boolean, zoom = 1): void {
     const direction = new Vector3().subVectors(this.camera.position, this.controls.target);
     if (first || direction.lengthSq() < 1) direction.copy(FIRST_VIEW);
     direction.normalize();
-    this.whole = this.distanceFor(direction, h / this.height, w / this.height);
-    const { low, high } = this.outline(direction, this.whole);
-    this.lift = (low + high) / 2;
-    direction.setLength(this.whole * zoom);
-    this.controls.target.copy(this.bounds.center);
-    this.camera.position.copy(this.bounds.center).add(direction);
-    this.controls.minDistance = this.bounds.radius * 0.5;
-    this.controls.maxDistance = this.whole * 2;
+    if (this.shot) this.shared.apart.value = this.shot.to.apart;
+    this.shot = null;
+    this.bounds = { ...this.scope.bounds };
+    Object.assign(this, this.fit(direction));
+    this.stand(direction, zoom);
+    this.cover();
     for (const c of [this.camera, this.view]) {
       c.aspect = this.width / this.height;
       c.updateProjectionMatrix();
@@ -463,8 +747,10 @@ export class Stage {
     let low = Number.POSITIVE_INFINITY;
     let high = Number.NEGATIVE_INFINITY;
     let side = 0;
-    for (const [r, z] of this.hull) {
-      const up = z - this.bounds.center.z;
+    const { corners, hull, bounds } = this.scope;
+    if (corners) return this.corner(corners, direction, distance);
+    for (const [r, z] of hull) {
+      const up = z - bounds.center.z;
       for (let i = 0; i <= 12; i++) {
         const angle = (i / 12) * Math.PI;
         const towards = r * Math.cos(angle);
@@ -478,11 +764,27 @@ export class Stage {
     return { low, high, side };
   }
 
+  /** The same for something that stands still in front of the camera. */
+  private corner(corners: Vector3[], direction: Vector3, distance: number) {
+    const half = Math.tan((ORBIT_FOV * Math.PI) / 360);
+    const right = new Vector3(-direction.y, direction.x, 0).normalize();
+    const up = new Vector3().crossVectors(direction, right);
+    let [low, high, side] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0];
+    const p = new Vector3();
+    for (const corner of corners) {
+      p.subVectors(corner, this.scope.bounds.center);
+      const depth = Math.max(1, distance - p.dot(direction)) * half;
+      low = Math.min(low, p.dot(up) / depth);
+      high = Math.max(high, p.dot(up) / depth);
+      side = Math.max(side, Math.abs(p.dot(right)) / depth);
+    }
+    return { low, high, side };
+  }
+
   private offsetView(blend: number): void {
-    const { top, right, bottom, left } = this.insets;
     const k = 1 - blend;
-    const dx = ((right - left) / 2) * k;
-    const dy = ((bottom - top) / 2 - (this.lift * this.height) / 2) * k;
+    const dx = this.middleX * k;
+    const dy = (this.middleY - (this.lift * this.height) / 2) * k;
     this.view.setViewOffset(this.width, this.height, dx, dy, this.width, this.height);
   }
 
@@ -508,23 +810,36 @@ export class Stage {
     this.marbles.count = 0;
     this.stats.marbles = 0;
     this.ballDirty = true;
+    this.onHear?.([], 0);
   }
 
-  ride(): void {
+  /** Puts the camera behind the next marble that leaves the hopper. */
+  startRide(): void {
     this.riding = true;
+    this.ride = null;
     this.rideId = -1;
-    this.trail = [];
-    this.rideFresh = true;
   }
 
   endRide(): void {
     if (!this.riding) return;
     this.riding = false;
+    this.ride = null;
+    this.rideId = -1;
     this.onRideEnd?.();
   }
 
   get isRiding(): boolean {
     return this.riding;
+  }
+
+  /** Holds the marbles where they are. The camera can still be moved. */
+  set paused(on: boolean) {
+    this.halted = on;
+    if (on) this.onHear?.([], 0);
+  }
+
+  get paused(): boolean {
+    return this.halted;
   }
 
   private tick(time: number): void {
@@ -537,17 +852,16 @@ export class Stage {
     this.adapt(delta);
 
     this.updateGrowth(dt);
+    this.updateArrangement(dt);
     this.updatePath(dt);
-    this.updateMarbles(performance.timeOrigin + time);
+    this.updateClock(dt);
+    this.updateMarbles(this.clock);
     this.updateCamera(dt);
 
     this.timer.begin();
-    if (this.sunDirty && this.run.visible) {
+    if (this.sunDirty && this.visible) {
       this.sunDirty = false;
-      this.renderer.setRenderTarget(this.sunTarget);
-      this.renderer.clear();
-      this.renderer.render(this.sunScene, this.sunCamera);
-      this.renderer.setRenderTarget(null);
+      this.renderSun();
     }
     this.renderer.render(this.scene, this.view);
     this.timer.end();
@@ -565,8 +879,15 @@ export class Stage {
     this.onFrame?.(this.stats);
   }
 
+  private renderSun(): void {
+    this.renderer.setRenderTarget(this.sunTarget);
+    this.renderer.clear();
+    this.renderer.render(this.sunScene, this.sunCamera);
+    this.renderer.setRenderTarget(null);
+  }
+
   private updateGrowth(dt: number): void {
-    if (this.pending && (!this.run.visible || this.growing !== 'down')) this.install(this.pending);
+    if (this.pending && (!this.visible || this.growing !== 'down')) this.install(this.pending);
     if (!this.growing) return;
     const height = this.bounds.height;
     if (this.growing === 'up') {
@@ -589,8 +910,8 @@ export class Stage {
       this.shared.strength.value = this.grown;
       if (this.grown <= 0) {
         this.growing = null;
-        this.run.visible = false;
-        this.flipper.visible = false;
+        this.pieces.group.visible = false;
+        this.beds.clear();
         this.ground.visible = false;
       }
     }
@@ -604,7 +925,7 @@ export class Stage {
     const step = Math.max(1, Math.ceil(n / MAX_DOTS));
     const shown = Math.min(n, this.calm ? n : (this.pathAge / 0.55) * n);
     const { offset, turn, glass, ribbon } = this.dots;
-    const color = new Color(this.palette.run);
+    const color = new Color(this.tints[0]);
     let count = 0;
     for (let i = 0; i < shown && count < MAX_DOTS; i += step) {
       const pop = Math.min(1, (shown - i) / 24);
@@ -623,9 +944,24 @@ export class Stage {
     this.dots.commit(count, true);
   }
 
+  private updateClock(dt: number): void {
+    if (this.halted) return;
+    const speed = this.ride?.speed(this.rideMoment) ?? (this.riding ? RIDE_SPEED : 1);
+    this.speed += (speed - this.speed) * (1 - Math.exp(-dt * 5));
+    this.clock += dt * 1000 * this.speed;
+    this.onAdvance?.(this.clock, this.clock + (this.riding ? RIDE_LEAD : LEAD));
+  }
+
   private updateMarbles(now: number): void {
     const frames = this.frames;
-    while (frames.length > 2 && frames[1].at <= now) frames.shift();
+    const hits: number[] = [];
+    let heard = false;
+    while (frames.length > 2 && frames[1].at <= now) {
+      frames.shift();
+      hits.push(...frames[0].hits);
+      heard = true;
+    }
+    if (heard) this.onHear?.(hits, frames[0].rolling * this.speed);
     if (frames.length === 0) {
       if (this.ballDirty) this.splat(0);
       return;
@@ -636,7 +972,9 @@ export class Stage {
     const k = span > 0 ? Math.min(1.5, Math.max(0, (now - a.at) / span)) : 0;
     if (a.turns.length) {
       const d = b.turns[0] - a.turns[0];
-      this.flipper.rotation.z = a.turns[0] + Math.atan2(Math.sin(d), Math.cos(d)) * k;
+      const turn = a.turns[0] + Math.atan2(Math.sin(d), Math.cos(d)) * k;
+      this.pieces.spin = turn - (this.summary?.forks[0]?.h ?? 0);
+      this.pieces.turn();
     }
     const { offset, turn, glass, ribbon } = this.marbles;
     const A = a.data;
@@ -644,8 +982,6 @@ export class Stage {
     let i = 0;
     let count = 0;
     let next = -1;
-    let nextId = -1;
-    let rider = -1;
     // Both lists are sorted by falling id, so one walk through them pairs the marbles up.
     for (let j = 0; j < b.count && count < MAX_MARBLES; j++) {
       const q = j * STRIDE;
@@ -669,7 +1005,7 @@ export class Stage {
       // Marbles that follow would fill the picture of the ride: they shrink in front of the lens.
       let shown = r;
       if (this.rideBlend > 0.3 && id !== this.rideId) {
-        const eye = this.ridePosition;
+        const eye = this.view.position;
         const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
         shown *= Math.min(1, Math.max(0.001, (d - 14) / 18));
       }
@@ -678,38 +1014,46 @@ export class Stage {
       const c = (id % 3) * 3;
       glass.setXYZ(count, this.glass[c], this.glass[c + 1], this.glass[c + 2]);
       ribbon.setXYZ(count, this.ribbon[c], this.ribbon[c + 1], this.ribbon[c + 2]);
-      if (id === this.rideId) rider = count;
       // The oldest marble that is still in the hopper goes next.
-      if (this.summary && z > this.summary.start.z - 6 && r > 5) next = count;
-      if (this.riding && next === count) nextId = id;
+      if (this.summary && z > this.summary.start.z - 6 && r > 5) next = id;
       count++;
-    }
-    if (this.riding && this.rideId < 0 && next >= 0) {
-      this.rideId = nextId;
-      rider = next;
     }
     this.marbles.commit(count, true);
     this.stats.marbles = count;
     this.splat(count);
-    this.followRider(rider);
+    if (this.riding && !this.ride && next >= 0) this.mount(next, a.n);
+    if (this.ride) this.follow(this.ride, a.n + Math.min(1, k));
   }
 
-  /** The camera flies where the marble has been, so it can never end up inside a wall. */
-  private followRider(rider: number): void {
-    if (!this.riding || this.rideId < 0) return;
-    if (rider < 0) {
-      this.rideId = -1;
-      this.endRide();
-      return;
+  /** Picks the marble for the ride. */
+  private mount(id: number, from: number): void {
+    const { finish } = this.summary as RunSummary;
+    const view = LOOK.subVectors(this.controls.target, this.camera.position);
+    this.rideId = id;
+    this.rideFrom = from;
+    this.rideFed = from - 1;
+    this.rideLost = false;
+    this.ride = new Ride({
+      sky: (x, y, z) => this.skyAt(x, y, z),
+      arrived: (x, y, z) => z < 26 && Math.hypot(x - finish.x, y - finish.y) < finish.r,
+      yaw: Math.atan2(view.y, view.x),
+    });
+  }
+
+  /** Tells the ride everything the physics already knows about its marble. */
+  private follow(ride: Ride, shown: number): void {
+    for (const { n, count, data } of this.frames) {
+      if (n <= this.rideFed || this.rideLost) continue;
+      this.rideFed = n;
+      let o = 0;
+      while (o < count * STRIDE && data[o] !== this.rideId) o += STRIDE;
+      if (o < count * STRIDE) ride.push(data[o + 1], data[o + 2], data[o + 3]);
+      else if (ride.length === 0) this.rideFrom = n + 1;
+      else this.rideLost = true;
     }
-    const { offset } = this.marbles;
-    const x = offset.getX(rider);
-    const y = offset.getY(rider);
-    const z = offset.getZ(rider);
-    const t = this.trail;
-    const n = t.length;
-    if (n === 0 || Math.hypot(x - t[n - 3], y - t[n - 2], z - t[n - 1]) > 0.6) t.push(x, y, z);
-    if (t.length > 900) t.splice(0, 300);
+    this.rideMoment = Math.max(0, shown - this.rideFrom);
+    const rested = ride.arrival >= 0 && this.rideMoment > ride.arrival + REST;
+    if (rested || (this.rideLost && this.rideMoment >= ride.length - 1)) this.endRide();
   }
 
   /** Marks where the marbles are in a coarse volume; the shaders read soft shadows from it. */
@@ -749,25 +1093,73 @@ export class Stage {
   }
 
   private updateCamera(dt: number): void {
-    if (this.calm) this.controls.autoRotate = false;
+    if (this.calm || this.flat) this.controls.autoRotate = false;
     else if (!this.controls.autoRotate && performance.now() - this.touched > 6000)
       this.controls.autoRotate = this.touched !== Number.POSITIVE_INFINITY;
     this.controls.enabled = !this.riding;
     if (this.homing) this.turnHome(dt);
     this.controls.update(dt);
 
-    const tracking = this.riding && this.trail.length >= 6;
-    const goal = tracking ? 1 : 0;
-    const speed = this.calm ? 100 : 1.6;
-    this.rideBlend += Math.max(-dt * speed, Math.min(dt * speed, goal - this.rideBlend));
-    if (tracking) this.rideAlong(dt);
-    const k = this.rideBlend * this.rideBlend * (3 - 2 * this.rideBlend);
-    this.view.position.copy(this.camera.position).lerp(this.ridePosition, k);
-    const look = LOOK.copy(this.controls.target).lerp(this.rideTarget, k);
-    this.view.fov = ORBIT_FOV + (RIDE_FOV - ORBIT_FOV) * k;
-    this.view.near = k > 0.5 ? 1.5 : 10;
-    this.view.lookAt(look);
-    this.offsetView(k);
+    // Between two rides, the camera waits where it is until there is a marble to fly to.
+    if (this.ride?.length) this.flyTo(this.ride);
+    else if (!this.riding) this.flyTo(null);
+    const { view, subject, origin, eye } = this;
+    this.flight = this.calm ? 1 : Math.min(1, this.flight + dt / FLIGHT);
+    const k = ease(this.flight);
+    this.rideBlend = origin.blend + ((subject ? 1 : 0) - origin.blend) * k;
+    if (!subject) eye.copy(this.camera.position);
+    else if (subject === this.ride) {
+      const pose = subject.at(this.rideMoment, POSE);
+      eye.set(pose.x, pose.y, pose.z);
+      this.aim.yaw = nearest(pose.yaw, this.aim.yaw);
+      this.aim.pitch = pose.pitch;
+    }
+    view.position.lerpVectors(origin.position, eye, k);
+    // From one ride to the next, the way is around the run and not through it.
+    if (subject && origin.blend > 0) {
+      LOOK.subVectors(view.position, this.bounds.center).setZ(0).normalize();
+      const detour = Math.sin(Math.PI * k) * this.bounds.radius * 1.4 * origin.blend;
+      view.position.addScaledVector(LOOK, detour);
+    }
+
+    // On the way the camera looks at the run. It turns there first and to the marble at the end.
+    const { aim, middle, look } = this;
+    LOOK.subVectors(this.controls.target, view.position);
+    middle.yaw = nearest(Math.atan2(LOOK.y, LOOK.x), middle.yaw);
+    middle.pitch = Math.atan2(LOOK.z, Math.hypot(LOOK.x, LOOK.y));
+    const leave = ease(Math.min(1, this.flight / 0.6));
+    const reach = ease(Math.max(0, (this.flight - 0.3) / 0.7));
+    look.yaw = origin.yaw + (middle.yaw - origin.yaw) * leave;
+    look.pitch = origin.pitch + (middle.pitch - origin.pitch) * leave;
+    if (subject) {
+      if (reach === 0) aim.yaw = nearest(aim.yaw, look.yaw);
+      look.yaw += (aim.yaw - look.yaw) * reach;
+      look.pitch += (aim.pitch - look.pitch) * reach;
+    }
+    const flat = Math.cos(look.pitch);
+    LOOK.set(Math.cos(look.yaw) * flat, Math.sin(look.yaw) * flat, Math.sin(look.pitch));
+    view.lookAt(LOOK.add(view.position));
+    const tall = (Math.atan(RIDE_SIDE / view.aspect) * 360) / Math.PI;
+    const rideFov = Math.min(RIDE_FOV_MAX, Math.max(RIDE_FOV, tall));
+    view.fov = ORBIT_FOV + (rideFov - ORBIT_FOV) * this.rideBlend;
+    view.near = this.rideBlend > 0.5 ? 1.5 : 10;
+    this.offsetView(this.rideBlend);
+  }
+
+  private flyTo(subject: Ride | null): void {
+    if (subject === this.subject) return;
+    this.subject = subject;
+    const { origin, look, middle, aim } = this;
+    origin.position.copy(this.view.position);
+    origin.yaw = middle.yaw = aim.yaw = look.yaw;
+    origin.pitch = look.pitch;
+    origin.blend = this.rideBlend;
+    this.flight = 0;
+  }
+
+  private goHome(): void {
+    this.goal = this.flat ? BED_VIEW : FIRST_VIEW;
+    this.homing = this.summary !== null && this.touched !== Number.POSITIVE_INFINITY;
   }
 
   /** A new run is seen from the front, wherever the camera was before. */
@@ -776,9 +1168,10 @@ export class Stage {
     const d = view.length();
     const low = Math.asin(view.z / d);
     const turn = Math.atan2(view.y, view.x);
-    const home = Math.atan2(FIRST_VIEW.y, FIRST_VIEW.x);
+    const { goal } = this;
+    const home = Math.atan2(goal.y, goal.x);
     const around = Math.atan2(Math.sin(home - turn), Math.cos(home - turn));
-    const up = Math.asin(FIRST_VIEW.z / FIRST_VIEW.length()) - low;
+    const up = Math.asin(goal.z / goal.length()) - low;
     const k = this.calm ? 1 : 1 - Math.exp(-dt * 3.4);
     const [a, e] = [turn + around * k, low + up * k];
     view.set(Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), Math.sin(e)).multiplyScalar(d);
@@ -787,41 +1180,6 @@ export class Stage {
     this.controls.autoRotate = false;
     this.touched = performance.now();
     if (Math.abs(around) + Math.abs(up) < 0.01) this.homing = false;
-  }
-
-  /**
-   * Sits a little behind the marble, exactly where it has been. In the open the camera rises to look
-   * over the walls, and it comes down in time before the track dives under an arch.
-   */
-  private rideAlong(dt: number): void {
-    const t = this.trail;
-    const n = t.length;
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    let weight = 0;
-    let gone = 0;
-    let roof = 1;
-    for (let i = n - 3; i >= 0 && gone < RIDE_BEHIND + RIDE_BLUR; i -= 3) {
-      if (i < n - 3) gone += Math.hypot(t[i] - t[i + 3], t[i + 1] - t[i + 4], t[i + 2] - t[i + 5]);
-      roof = Math.min(roof, this.skyAt(t[i], t[i + 1], t[i + 2] + 15));
-      const w = Math.max(1e-6, 1 - Math.abs(gone - RIDE_BEHIND) / RIDE_BLUR);
-      x += t[i] * w;
-      y += t[i + 1] * w;
-      z += t[i + 2] * w;
-      weight += w;
-    }
-    const lift = RIDE_LOW + (RIDE_HIGH - RIDE_LOW) * MathUtils.smoothstep(roof, 0.3, 0.6);
-    // Ducking has to be quicker than getting up again.
-    const rate = lift < this.rideLift ? 14 : 3;
-    this.rideLift = this.rideFresh
-      ? lift
-      : this.rideLift + (lift - this.rideLift) * (1 - Math.exp(-dt * rate));
-    this.ridePosition.set(x / weight, y / weight, z / weight + this.rideLift);
-    const ease = this.rideFresh ? 1 : 1 - Math.exp(-dt * 24);
-    LOOK.set(t[n - 3], t[n - 2], t[n - 1]);
-    this.rideTarget.lerp(LOOK, ease);
-    this.rideFresh = false;
   }
 
   /** Share of the sky that can be seen from a point, 0 to 1. */
@@ -858,20 +1216,72 @@ export class Stage {
     const context = canvas.getContext('2d') as CanvasRenderingContext2D;
     context.fillStyle = this.palette?.ground ?? '#ffffff';
     context.fillRect(0, 0, size, size);
-    context.drawImage(this.still(size * 2, size * 2, 0.88), 0, 0, size, size);
+    const whole = this.pieces.home();
+    context.drawImage(this.still(size * 2, size * 2, 0.88, whole), 0, 0, size, size);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     return blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array();
   }
 
-  /** The whole run from the front, without a background, filling a share of a picture. */
-  still(width: number, height: number, share: number): HTMLCanvasElement {
+  /** Draws something with the pieces arranged in another way, and puts everything back. */
+  private posed<T>(next: Arrangement, draw: () => T): T {
+    const { bounds, scope, apart, flat } = this;
+    const { beds, marbles, dots, ground } = this;
+    const [table, lit] = [ground.position.z, this.shared.lit.value];
+    const seen = [beds, marbles.mesh, dots.mesh].map((m) => m.visible);
+    const undo = this.pieces.pose(next);
+    const away = next.poses.some((p) => p !== STILL);
+    this.flat = false;
+    this.scope = away ? this.scopeOf(next, false) : this.home;
+    this.bounds = this.scope.bounds;
+    this.shared.apart.value = away ? 1 : 0;
+    this.shared.lit.value = 0;
+    ground.position.z = next.floor;
+    for (const m of [beds, marbles.mesh, dots.mesh]) m.visible = false;
+    this.cover();
+    this.renderSun();
+    try {
+      return draw();
+    } finally {
+      undo();
+      Object.assign(this, { bounds, scope, flat });
+      this.shared.apart.value = apart;
+      this.shared.lit.value = lit;
+      ground.position.z = table;
+      [beds, marbles.mesh, dots.mesh].forEach((m, i) => {
+        m.visible = seen[i];
+      });
+      this.cover();
+      this.renderSun();
+      this.renderer.render(this.scene, this.view);
+    }
+  }
+
+  /** An arrangement as an address with the picture in it, for the instructions. */
+  photo(width: number, height: number, next: Arrangement): string {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+    context.fillStyle = this.palette?.ground ?? '#ffffff';
+    context.fillRect(0, 0, width, height);
+    context.drawImage(this.still(width, height, 0.9, next), 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.86);
+  }
+
+  /**
+   * What is on the page from the front, without a background, filling a share of a picture. With an
+   * arrangement it is that instead, without the marbles.
+   */
+  still(width: number, height: number, share: number, next?: Arrangement): HTMLCanvasElement {
     if (this.renderer.getContext().isContextLost()) throw new Error('The GPU is not available.');
-    const direction = FIRST_VIEW.clone().normalize();
+    if (next) return this.posed(next, () => this.still(width, height, share));
+    const direction = (this.flat ? BED_VIEW : FIRST_VIEW).clone().normalize();
     const distance = this.distanceFor(direction, share, (share * width) / height);
     const { low, high } = this.outline(direction, distance);
     const camera = this.camera.clone();
-    camera.position.copy(this.bounds.center).addScaledVector(direction, distance);
-    camera.lookAt(this.bounds.center);
+    const { center } = this.scope.bounds;
+    camera.position.copy(center).addScaledVector(direction, distance);
+    camera.lookAt(center);
     camera.aspect = width / height;
     camera.setViewOffset(width, height, 0, (-(low + high) / 4) * height, width, height);
     camera.updateMatrixWorld();
@@ -889,24 +1299,84 @@ export class Stage {
   }
 }
 
+interface Scope {
+  bounds: Bounds;
+  hull: [number, number][];
+  corners: Vector3[] | null;
+}
+
 /** What the generator hands over to be shown. */
 export interface Scenery {
-  mesh: RenderMesh;
-  flipper: RenderMesh | null;
+  /** The first one is the run itself. */
+  pieces: readonly Piece[];
   sky: SkyVolume;
   run: RunSummary;
 }
 
-function geometryOf(mesh: RenderMesh): BufferGeometry {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(mesh.positions, 3));
-  geometry.setAttribute('facing', new BufferAttribute(mesh.normals, 4, true));
-  return geometry;
+type Side = 'top' | 'right' | 'bottom' | 'left';
+
+interface Bounds {
+  center: Vector3;
+  radius: number;
+  height: number;
+}
+
+/** Where the camera is and what it covers. */
+interface Shot extends Bounds {
+  whole: number;
+  lift: number;
+  middleX: number;
+  middleY: number;
+  apart: number;
+}
+
+/** The surface of a print bed with lines every centimetre, and its number. */
+function bedPicture(palette: Palette, bed: number, text: string): CanvasTexture {
+  const { ink, ground } = palette;
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+  const mm = size / bed;
+  context.strokeStyle = ink;
+  context.beginPath();
+  context.roundRect(0, 0, size, size, 7 * mm);
+  context.clip();
+  context.globalAlpha = 0.92;
+  context.fillStyle = ground;
+  context.fillRect(0, 0, size, size);
+  context.globalAlpha = 0.16;
+  context.fillStyle = ink;
+  context.fillRect(0, 0, size, size);
+  context.globalAlpha = 0.1;
+  context.lineWidth = 0.35 * mm;
+  for (let x = 10; x < bed; x += 10) {
+    context.strokeRect(x * mm, -9, size, size + 18);
+    context.strokeRect(-9, x * mm, size + 18, size);
+  }
+  context.globalAlpha = 0.55;
+  context.font = `800 ${20 * mm}px "Anybody Variable", sans-serif`;
+  context.fillText(text, 7 * mm, size - 7 * mm);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Sets off and arrives without a jerk. */
+const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
+
+/** The same direction, but counted so that it is less than half a turn away from another one. */
+function nearest(angle: number, other: number): number {
+  return other + Math.atan2(Math.sin(angle - other), Math.cos(angle - other));
 }
 
 const LOOK = new Vector3();
+const POSE: Pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
 /** Where the camera stands when a new run appears, seen from its middle. */
 const FIRST_VIEW = new Vector3(-0.42, -1, 0.66);
+/** And for print beds: like somebody who stands in front of the printer. */
+const BED_VIEW = new Vector3(0, -1, 1.5);
 
 class Instances {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;

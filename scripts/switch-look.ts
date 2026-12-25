@@ -15,7 +15,7 @@ const kinds = await page.evaluate(() => {
   if (!fork) return null;
   stage.controls.minDistance = 10;
   stage.controls.target.set(fork.x, fork.y, fork.z);
-  stage.lift = 0;
+  stage.lift = stage.middleX = stage.middleY = 0;
   stage.controls.autoRotate = false;
   stage.touched = Number.POSITIVE_INFINITY;
   const a = fork.h + 2.4;

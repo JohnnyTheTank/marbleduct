@@ -13,11 +13,11 @@ import type { TrackSpec } from './params.ts';
 import { FINISH_WALL, funnelSurface } from './planner.ts';
 import type { FunnelInfo, HelixInfo, Piece, Plan, Sample, SwitchInfo } from './types.ts';
 
-type V2 = [number, number];
+export type V2 = [number, number];
 type V3 = [number, number, number];
 
 export const FOOT = 1.6;
-const FOOT_HALF = 6.5;
+export const FOOT_HALF = 6.5;
 /** Spacing and storey height of the arcades. */
 const ARCH_PITCH = 26;
 const STOREY = 46;
@@ -49,13 +49,19 @@ export function toMesh(m: Manifold): MeshData {
   return { positions, indices: new Uint32Array(mesh.triVerts) };
 }
 
+export function fromMesh(k: ManifoldToplevel, mesh: MeshData): Manifold {
+  return new k.Manifold(
+    new k.Mesh({ numProp: 3, vertProperties: mesh.positions, triVerts: mesh.indices }),
+  );
+}
+
 /** Collects everything the kernel allocates, so that it can be freed in one go. */
-class Arena {
+export class Arena {
   // A set, because the union of a single part is that part itself.
-  private readonly items = new Set<Manifold>();
-  keep(m: Manifold): Manifold {
-    this.items.add(m);
-    return m;
+  private readonly items = new Set<{ delete(): void }>();
+  keep<T extends { delete(): void }>(item: T): T {
+    this.items.add(item);
+    return item;
   }
   free(): void {
     for (const m of this.items) m.delete();
@@ -64,15 +70,21 @@ class Arena {
 }
 
 /** Neighbouring sweeps overlap by this much: faces that merely touch can leave a skin behind. */
-const OVERLAP = 0.3;
+export const OVERLAP = 0.3;
 
-/** Sweeps a convex profile, given counter-clockwise in (left, up), along the samples. */
-function sweep(k: ManifoldToplevel, line: Sample[], profile: (p: Sample) => V2[]): Manifold {
-  const samples = [
-    extend(line[1], line[0]),
-    ...line,
-    extend(line[line.length - 2], line[line.length - 1]),
-  ];
+/**
+ * Sweeps a convex profile, given counter-clockwise in (left, up), along the samples. `exact` ends it
+ * at the first and the last one instead of a little beyond.
+ */
+export function sweep(
+  k: ManifoldToplevel,
+  line: Sample[],
+  profile: (p: Sample) => V2[],
+  exact = false,
+): Manifold {
+  const samples = exact
+    ? line
+    : [extend(line[1], line[0]), ...line, extend(line[line.length - 2], line[line.length - 1])];
   const rings = samples.map(profile);
   const m = rings[0].length;
   const verts = new Float32Array(samples.length * m * 3);
@@ -192,18 +204,31 @@ class WallRun {
   }
 
   /** Height ranges in which other tracks run through the wall between two distances. */
-  occupied(track: Sample[], s0: number, s1: number, z: number, t: TrackSpec): V2[] {
+  occupied(
+    track: Sample[],
+    s0: number,
+    s1: number,
+    z: number,
+    t: TrackSpec,
+    seams: readonly number[],
+  ): V2[] {
     const wall = this.chunks.flat().filter((p) => p.s >= s0 - 4 && p.s <= s1 + 4);
-    const reach = t.rc + 4;
+    // Taken apart, the wall also makes room for the outside of the channel below.
+    const reach = t.ro + 4;
+    const zone = (s: number) => seams.filter((x) => x < s).length;
+    const mine = zone((s0 + s1) / 2);
     const out: V2[] = [];
     for (const q of track) {
       if (z - q.z < t.clear * 0.7) continue;
-      for (const p of wall) {
-        if (dist(p.x, p.y, q.x, q.y) < reach) {
-          out.push([q.z - t.keel - 1, q.z + t.apex + 3]);
-          break;
-        }
-      }
+      if (!wall.some((p) => dist(p.x, p.y, q.x, q.y) < reach)) continue;
+      // Under the channel, the wall belongs to the part below. A window across the border between
+      // the two would leave its rim without a hold.
+      const across =
+        zone(q.s) !== mine &&
+        !wall.every((p) =>
+          track.some((o) => Math.abs(o.z - q.z) < 8 && dist(p.x, p.y, o.x, o.y) < t.ro - 1),
+        );
+      out.push([across ? 0 : q.z - t.keel - 1, q.z + t.apex + 5]);
     }
     return out;
   }
@@ -229,11 +254,13 @@ export interface BuildOptions {
   windows?: boolean;
   /** Spots that floated in an earlier build: no windows around them. */
   solid?: readonly { at: readonly [number, number, number] }[];
+  /** Distances from the start where the run may be cut: a pillar stands there instead of a window. */
+  seams?: readonly number[];
 }
 
 /** Builds the run as one solid. The caller frees the result. */
 export function buildRun(k: ManifoldToplevel, plan: Plan, options: BuildOptions = {}): Manifold {
-  const { windows = true, solid = [] } = options;
+  const { windows = true, solid = [], seams = [] } = options;
   const { Manifold: M } = k;
   const t = plan.track;
   const arena = new Arena();
@@ -289,7 +316,7 @@ export function buildRun(k: ManifoldToplevel, plan: Plan, options: BuildOptions 
   }
   const all = plan.pieces.flatMap((p) => [...p.chunks.flat(), ...(p.lane ?? [])]);
   for (const run of [...runs, ...lanes])
-    if (run.chunks.length > 0) arcade(k, arena, add, run, all, t, windows, solid);
+    if (run.chunks.length > 0) arcade(k, arena, add, run, all, t, windows, solid, seams);
 
   start(k, add, cut, plan, t);
   finish(k, add, cut, plan);
@@ -366,6 +393,7 @@ function arcade(
   t: TrackSpec,
   windows: boolean,
   solid: NonNullable<BuildOptions['solid']>,
+  seams: readonly number[],
 ): void {
   const half = t.curtain / 2;
   const holes: { from: number; to: number; hole: Manifold }[] = [];
@@ -377,17 +405,22 @@ function arcade(
   }
   for (const tooth of teeth) if (tooth.room < 0) buttress(k, add, tooth, t);
   if (windows) {
-    const from = run.first.s;
-    const length = run.last.s - from - 4;
-    const count = Math.max(1, Math.round(length / ARCH_PITCH));
-    const pitch = length / count;
-    for (let i = 0; i < count; i++) {
-      const s0 = from + 2 + i * pitch;
-      const span = run.span(s0, s0 + pitch);
-      const taken = run.occupied(track, s0, s0 + pitch, span.z, t);
+    const inside = seams.filter((s) => s > run.first.s + 9 && s < run.last.s - 9);
+    const stops = [run.first.s, ...inside.toSorted((a, b) => a - b), run.last.s];
+    const bays = stops.slice(1).flatMap((until, i): V2[] => {
+      const from = stops[i] + 2;
+      const length = until - 2 - from;
+      const count = Math.max(1, Math.round(length / ARCH_PITCH));
+      const pitch = length / count;
+      return Array.from({ length: count }, (_, n) => [from + n * pitch, from + (n + 1) * pitch]);
+    });
+    for (const [s0, s1] of bays) {
+      const pitch = s1 - s0;
+      const span = run.span(s0, s1);
+      const taken = run.occupied(track, s0, s1, span.z, t, seams);
       for (const b of bevels) {
-        if (b.end.s < s0 - 2 * t.rc || b.end.s > s0 + pitch + 2 * t.rc) continue;
-        taken.push([b.over.z - t.keel - 1, b.over.z + t.apex + b.past + 3]);
+        if (b.end.s < s0 - 2 * t.rc || b.end.s > s1 + 2 * t.rc) continue;
+        taken.push([b.over.z - t.keel - 1, b.over.z + t.apex + b.past + 5]);
       }
       for (const [lo, hi] of storeys(span.z - t.keel - 1.4)) {
         for (const [a, b] of freeRanges(lo, hi, taken)) {
@@ -400,7 +433,7 @@ function arcade(
           );
           if (spoiled) continue;
           const hole = arena.keep(archPrism(k, span, a, archPolygon(width, height), 7));
-          holes.push({ from: s0, to: s0 + pitch, hole });
+          holes.push({ from: s0, to: s1, hole });
         }
       }
     }

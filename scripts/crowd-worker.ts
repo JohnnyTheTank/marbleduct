@@ -1,10 +1,13 @@
 import { parentPort } from 'node:worker_threads';
 import { Crowd } from '../src/core/crowd.ts';
 import { generate } from '../src/core/generate.ts';
+import { standing } from '../src/core/make.ts';
 
 parentPort?.on('message', async ({ seed, size }) => {
   const run = await generate(seed, { size });
-  const { plan, solid } = run;
+  const { plan, bodies, maker } = run;
+  const mesh = standing(bodies);
+  maker.free();
   const forks = plan.pieces.flatMap((p) => p.fork ?? []);
   const course = { marble: plan.track.ball * 2, start: plan.start, finish: plan.finish, forks };
   const funnels = plan.pieces.flatMap((p) => (p.funnel ? [p.funnel] : []));
@@ -14,7 +17,7 @@ parentPort?.on('message', async ({ seed, size }) => {
     ['handful', 5, 5],
     ['stream', 0, 24],
   ] as const) {
-    const crowd = new Crowd(solid.mesh, course);
+    const crowd = new Crowd(mesh, course);
     for (let i = 0; i < together; i++)
       crowd.drop(i % 2 ? -8 : 8, ((i * 5) % 9) - 4, 26 + 17 * (i >> 1));
     if (!together) crowd.waiting = count;

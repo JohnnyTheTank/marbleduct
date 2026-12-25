@@ -63,7 +63,8 @@ async function measure(label: string, seconds: number) {
   );
 }
 await measure('three', 4);
-await page.click('#rain');
+// Much denser than the rain of the button: this is about the load.
+await page.evaluate(() => (window as any).marbleduct.drop(60, 0.09));
 await page.waitForTimeout(3000);
 await measure('rain', 5);
 await page.waitForTimeout(500);

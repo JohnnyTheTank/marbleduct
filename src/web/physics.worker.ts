@@ -1,24 +1,27 @@
-/** Simulates the marbles a little ahead of the clock, so that a slow moment here never shows. */
+/** Simulates the marbles a little ahead of the page, so that a slow moment here never shows. */
 import { Crowd } from '../core/crowd.ts';
 import { loadPhysics, SIM_DT } from '../core/sim.ts';
 import { type PhysicsFrame, type PhysicsMessage, type PhysicsRequest, STRIDE } from './protocol.ts';
 
-const LEAD = 90;
 const STEPS_PER_FRAME = 5;
 const FRAME_MS = SIM_DT * STEPS_PER_FRAME * 1000;
 const MAX_MARBLES = 140;
 const FADE = 0.35;
 
 let crowd: Crowd | null = null;
+/** The same run, made of other parts. It takes over once the last marble is gone. */
+let next: Crowd | null = null;
 let generation = 0;
-let paused = false;
+/** Moments on the page's clock: simulated so far, shown right now, wanted. */
 let clock = 0;
+let now = 0;
+let until = 0;
+let frameNumber = 0;
+let due = false;
 /** Lane every flipper leaves open, to hear it turn. */
 let open: number[] = [];
 /** Velocities of the frame before, to notice hits. */
 const before = new Map<number, [number, number, number]>();
-
-const now = () => performance.timeOrigin + performance.now();
 
 self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
   switch (data.type) {
@@ -32,29 +35,60 @@ self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
         });
         break;
       }
-      crowd?.free();
-      crowd = new Crowd(data.mesh, data.run);
-      generation++;
-      before.clear();
-      open = [];
-      clock = now();
+      next?.free();
+      next = new Crowd(data.mesh, data.run);
+      if (data.soft && crowd) break;
+      takeOver();
+      begin();
       break;
     case 'drop':
       if (!crowd) break;
-      crowd.waiting = Math.min(crowd.waiting + data.count, MAX_MARBLES);
-      crowd.every = data.every;
+      // One more in the middle of the rain does not change its pace.
+      if (data.count === 1) crowd.urgent = Math.min(crowd.urgent + 1, MAX_MARBLES);
+      else {
+        crowd.waiting = Math.min(crowd.waiting + data.count, MAX_MARBLES);
+        crowd.every = data.every;
+      }
       break;
     case 'clear':
+      takeOver();
       crowd?.clear();
+      begin();
       break;
-    case 'pause':
-      paused = data.paused;
-      clock = now();
+    case 'advance':
+      ({ now, until } = data);
+      schedule();
       break;
   }
 };
 
-function advance(crowd: Crowd, hits: number[]): PhysicsFrame {
+function takeOver(): void {
+  if (!next) return;
+  crowd?.free();
+  crowd = next;
+  next = null;
+  open = [];
+}
+
+/**
+ * What was simulated ahead no longer counts: the next state is for the moment that is shown. The page
+ * counts along, so this must happen exactly once for each of its wishes.
+ */
+function begin(): void {
+  generation++;
+  before.clear();
+  clock = 0;
+}
+
+/** Several wishes that arrive while the simulation is busy become one. */
+function schedule(): void {
+  if (due) return;
+  due = true;
+  setTimeout(work);
+}
+
+function advance(crowd: Crowd): PhysicsFrame {
+  const hits: number[] = [];
   const dt = SIM_DT * STEPS_PER_FRAME;
   crowd.advance(STEPS_PER_FRAME);
   crowd.tap();
@@ -98,37 +132,40 @@ function advance(crowd: Crowd, hits: number[]): PhysicsFrame {
     if (open[i] && side && side !== open[i]) hits.push(0.5);
     open[i] = side || open[i];
   });
-  return { at: 0, count: o / STRIDE, data: data.slice(0, o), turns };
-}
-
-setInterval(() => {
-  if (!crowd || paused) return;
-  const target = now() + LEAD;
-  // After a pause of the browser, continue from now instead of catching up.
-  if (target - clock > 400) clock = target - 20;
-  const frames: PhysicsFrame[] = [];
-  const hits: number[] = [];
-  const began = performance.now();
-  while (clock < target && performance.now() - began < 24) {
-    const frame = advance(crowd, hits);
-    clock += FRAME_MS;
-    frame.at = clock;
-    frames.push(frame);
-  }
-  if (frames.length === 0) return;
   let rolling = 0;
   for (const m of crowd.marbles) if (m.state === 'rolling') rolling += m.speed / 1000;
-  const message: PhysicsMessage = {
-    type: 'frames',
-    run: generation,
-    frames,
+  return {
+    at: clock,
+    n: frameNumber++,
+    count: o / STRIDE,
+    data: data.slice(0, o),
+    turns,
     hits,
     rolling,
-    arrived: crowd.arrived,
-    spilled: crowd.spilled,
   };
+}
+
+function work(): void {
+  due = false;
+  if (!crowd) return;
+  const { marbles, waiting, urgent } = crowd;
+  if (next && marbles.length + waiting + urgent === 0) {
+    takeOver();
+    before.clear();
+  }
+  // Nobody will see what is over: on a slow device the marbles take their time instead.
+  clock = Math.max(clock, now);
+  const frames: PhysicsFrame[] = [];
+  const began = performance.now();
+  while (clock < until && performance.now() - began < 24) {
+    clock += FRAME_MS;
+    frames.push(advance(crowd));
+  }
+  if (clock < until) schedule();
+  if (frames.length === 0) return;
+  const message: PhysicsMessage = { type: 'frames', run: generation, frames };
   (self as unknown as Worker).postMessage(
     message,
     frames.map((f) => f.data.buffer),
   );
-}, 8);
+}
