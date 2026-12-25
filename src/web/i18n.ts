@@ -37,7 +37,7 @@ const en = {
   testPieceHint:
     'Not sure about your printer? Print the switch on its own first. It shows whether the flipper turns freely and whether your marbles fit.',
   ready:
-    '{length} m of track, {size} mm, {volume} cm³. All {marbles} test marbles arrived, the first after {time} s.',
+    '{length} m of track, {size} mm, about {grams} g and {hours} h to print. All {marbles} test marbles arrived, the first after {time} s.',
   missing: 'The font lacks {letters}, so the sign goes without.',
   broken: 'Something did not load. Check your connection and reload the page.',
   failed: 'No run found for this word. Try another one or a larger size.',
@@ -49,7 +49,7 @@ const en = {
     'Larger runs have a switch: a small flipper on a pin sends the marbles left and right in turn. Every marble sets it for the next one.',
     'The whole run is one watertight solid. No surface leans out further than a printer can handle and every crossing is an arch, so it prints without supports.',
     'Before you see it finished, nine test marbles have rolled through the exact shape in the file: off-centre, on rough and slippery plastic, bouncy, too small, too large, and two at the same time. If one of them gets lost, the run is thrown away.',
-    'Print it with 0.2 mm layers, two walls and 15 % infill. Small fits a 180 mm bed, the other two need 256 mm. Then drop a glass marble into the hopper.',
+    'Print it with 0.2 mm layers, two walls and 15 % infill. Weight and time on the page are for these settings on a fast printer like the Bambu Lab A1. Small fits a 180 mm bed, the other two need 256 mm. Then drop a glass marble into the hopper.',
   ],
 };
 
@@ -90,7 +90,7 @@ const de: typeof en = {
   testPieceHint:
     'Unsicher, ob dein Drucker das schafft? Drucke zuerst nur die Weiche. Daran siehst du, ob der Hebel frei dreht und ob deine Murmeln passen.',
   ready:
-    '{length} m Strecke, {size} mm, {volume} cm³. Alle {marbles} Testmurmeln kamen an, die erste nach {time} s.',
+    '{length} m Strecke, {size} mm, rund {grams} g und {hours} h Druck. Alle {marbles} Testmurmeln kamen an, die erste nach {time} s.',
   missing: 'Diese Zeichen fehlen der Schrift und damit dem Schild: {letters}',
   broken: 'Etwas wurde nicht geladen. Prüfe die Verbindung und lade die Seite neu.',
   failed: 'Für dieses Wort fand sich keine Bahn. Nimm ein anderes oder eine größere Größe.',
@@ -102,7 +102,7 @@ const de: typeof en = {
     'Größere Bahnen haben eine Weiche: Ein kleiner Hebel auf einem Stift schickt die Murmeln abwechselnd nach links und rechts. Jede Murmel stellt ihn für die nächste um.',
     'Die ganze Bahn ist ein einziger geschlossener Körper. Keine Fläche hängt weiter über, als ein Drucker schafft, und jede Kreuzung ist ein Bogen. So druckt sie ohne Stützen.',
     'Bevor du sie fertig siehst, sind neun Testmurmeln durch genau die Form in der Datei gerollt: schräg eingeworfen, auf rauem und glattem Kunststoff, federnd, zu klein, zu groß und zwei auf einmal. Geht eine verloren, wird die Bahn verworfen.',
-    'Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung. Klein passt auf ein 180-mm-Bett, die anderen beiden brauchen 256 mm. Dann wirf eine Glasmurmel in den Trichter.',
+    'Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung. Gewicht und Zeit auf der Seite gelten dafür und für einen schnellen Drucker wie den Bambu Lab A1. Klein passt auf ein 180-mm-Bett, die anderen beiden brauchen 256 mm. Dann wirf eine Glasmurmel in den Trichter.',
   ],
 };
 

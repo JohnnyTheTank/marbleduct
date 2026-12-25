@@ -1,4 +1,5 @@
 import kernelUrl from 'manifold-3d/manifold.wasm?url';
+import { estimatePrint } from '../core/estimate.ts';
 import { exportParts, fileName, to3mf } from '../core/export.ts';
 import { generate, type MarbleRun, NoRunError } from '../core/generate.ts';
 import { missingLetters } from '../core/sign.ts';
@@ -111,7 +112,7 @@ async function work(): Promise<void> {
                   dimensions: solid.size,
                   min: solid.min,
                   max: solid.max,
-                  volume: solid.volume,
+                  print: estimatePrint(parts),
                   start: plan.start,
                   finish: plan.finish,
                   missing: missingLetters(word),

@@ -2,6 +2,7 @@
 import { statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
+import { estimatePrint } from './core/estimate.ts';
 import {
   type ExportInfo,
   type ExportPart,
@@ -87,10 +88,12 @@ const run = await generate(word, {
       say(
         `Planned  ${(stage.plan.length / 1000).toFixed(2)} m of track, ${stage.plan.pieces.length} pieces`,
       );
-    if (stage.id === 'built')
+    if (stage.id === 'built') {
+      const { grams, hours } = estimatePrint(stage.parts);
       say(
-        `Built    ${stage.solid.size.map((x) => x.toFixed(0)).join(' × ')} mm, ${(stage.solid.volume / 1000).toFixed(0)} cm³`,
+        `Built    ${stage.solid.size.map((x) => x.toFixed(0)).join(' × ')} mm, about ${grams.toFixed(0)} g and ${hours.toFixed(0)} h on a Bambu Lab A1`,
       );
+    }
     if (stage.id === 'rejected') say('Rejected, planning another one');
     if (stage.id === 'proven')
       say(
@@ -112,6 +115,7 @@ if (values.json) {
       file: out,
       dimensions: solid.size,
       volume: solid.volume,
+      print: estimatePrint(run.parts),
       length: run.plan.length,
       pieces: run.plan.pieces.map((p) => p.kind),
       missing: run.missing,

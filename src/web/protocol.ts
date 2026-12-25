@@ -1,3 +1,4 @@
+import type { PrintEstimate } from '../core/estimate.ts';
 import type { MeshData } from '../core/geometry.ts';
 import type { SizeId } from '../core/params.ts';
 import type { TrialId } from '../core/stress.ts';
@@ -40,7 +41,7 @@ export interface RunSummary {
   dimensions: [number, number, number];
   min: [number, number, number];
   max: [number, number, number];
-  volume: number;
+  print: PrintEstimate;
   start: Start;
   finish: { x: number; y: number; r: number };
   /** Characters that the sign had to leave out. */

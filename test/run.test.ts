@@ -1,11 +1,13 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { estimatePrint } from '../src/core/estimate.ts';
 import { exportParts, fileName, to3mf, toStl } from '../src/core/export.ts';
 import { generate, type MarbleRun } from '../src/core/generate.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
 import { missingLetters } from '../src/core/sign.ts';
 import { rollMarble } from '../src/core/sim.ts';
 import { TRIALS } from '../src/core/stress.ts';
+import { testPiece } from '../src/core/testpiece.ts';
 import { box, join, openEdges } from './shapes.ts';
 
 const WORD = 'Grüße & <Küsse> "3"';
@@ -41,6 +43,21 @@ describe('a finished run', () => {
     const plug = box(q.x - 9, q.y - 9, q.z - 9, q.x + 9, q.y + 9, q.z + 9);
     const { outcome } = rollMarble(join(run.solid.mesh, plug), run.plan);
     expect(outcome).not.toBe('finished');
+  });
+});
+
+describe('the print estimate', () => {
+  // Filament as Bambu Studio's slicer counted it, two walls and 15 % infill.
+  it('knows the filament of the test piece', async () => {
+    const { parts } = await testPiece(16);
+    const { grams, hours } = estimatePrint(parts);
+    expect(Math.abs(grams / 29.76 - 1)).toBeLessThan(0.06);
+    expect(Math.abs(hours / 1.42 - 1)).toBeLessThan(0.15);
+  });
+
+  it('knows the filament of a run', async () => {
+    const { parts } = await generate('Pont du Gard', { size: 's' });
+    expect(Math.abs(estimatePrint(parts).grams / 132.2 - 1)).toBeLessThan(0.03);
   });
 });
 

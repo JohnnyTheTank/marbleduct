@@ -54,7 +54,7 @@ node dist-cli/cli.js "Pont du Gard" --size s
 
 ```text
 Planned  0.50 m of track, 4 pieces
-Built    162 × 166 × 107 mm, 166 cm³
+Built    162 × 166 × 107 mm, about 132 g and 5 h on a Bambu Lab A1
 Proven   9 of 9 marbles arrived, the first after 1.4 s
 Wrote    marbleduct-pont-du-gard-s.3mf
 ```
@@ -88,7 +88,8 @@ The page speaks English and German, works with keyboard and touch, and respects 
 
 Two walls, 15 % infill, 0.2 mm layers, no supports. PLA is fine.
 
-These runs were sliced with Bambu Studio's standard profile, without a warning:
+These runs were sliced with Bambu Studio's standard profile, without a warning. Page and command line
+estimate weight and time of every run; on nine sliced ones the weight was within 2 %.
 
 | Word         | Size               | Printer | Time       | Filament |
 | ------------ | ------------------ | ------- | ---------- | -------- |

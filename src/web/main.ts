@@ -133,7 +133,8 @@ function describe(): string {
   const ready = t('ready', {
     length: decimal(current.length / 1000, 2),
     size: current.dimensions.map((x) => Math.ceil(x)).join(' × '),
-    volume: Math.round(current.volume / 1000),
+    grams: Math.round(current.print.grams / 5) * 5,
+    hours: Math.round(current.print.hours),
     marbles: TEST_MARBLES,
     time: decimal(firstTime, 1),
   });
