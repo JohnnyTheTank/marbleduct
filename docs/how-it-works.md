@@ -227,8 +227,12 @@ together, and on another bed if one is not enough. All of them come in a ZIP wit
 change the filament at a certain height, and a printer with an AMS can give every part its colour.
 
 In every 3MF, what belongs together is one object. The letters are a part of their own with their own colour, but they
-stay on their desk when a slicer arranges the plate. If the letters have another colour than the desk and the run is
-taken apart, they stand on a small plate that is printed lying down.
+stay on their desk when a slicer arranges the plate.
+
+If the letters have another colour than the desk and the run is taken apart, the sign is a sandwich. The letters stand
+on a small plate that is printed lying down, and a frame in the colour of the desk comes on top. For the frame to have
+a web between any two letters, they move apart until 0.8 mm fit in between. The inside of an "o" would fall out of
+the frame, so there the plate has a hole and shows the desk behind it.
 
 Weight and printing time are estimated from the solids: the walls of a print go with its surface, the infill with
 its volume, and every change of the filament costs time and material.

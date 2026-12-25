@@ -61,7 +61,7 @@ There are three ways to print the same run:
 
 |                         | What you get                                                          | Emma, medium, three colours              |
 | ----------------------- | --------------------------------------------------------------------- | ---------------------------------------- |
-| **Taken apart**         | A file per colour and instructions, in a ZIP                          | 3 prints, 254 g, 11 h                    |
+| **Taken apart**         | A file per colour and instructions, in a ZIP                          | 3 prints, 253 g, 11 h                    |
 | **Stripes**             | One piece. The colour changes with the height, by hand or by AMS      | 1 print, 250 g, 10 h                     |
 | **In one piece by AMS** | One piece with a colour for every part, and a lot of filament flushed | 1 print, 470 g, 30 h, 790 colour changes |
 
@@ -122,7 +122,7 @@ node dist-cli/cli.js Emma --colours "red, cobalt blue, jade white"
 Planned  0.86 m of track, 14 pieces
 Built    188 × 202 × 140 mm
 Proven   9 of 9 marbles arrived, the first after 5.5 s
-Print 1  Red: 1 Finish, 3 Track, Frame of the sign; about 131 g and 5.7 h
+Print 1  Red: 1 Finish, 3 Track, Frame of the sign; about 132 g and 5.7 h
 Print 2  Jade White: 2 Switch, Letters; about 50 g and 2.4 h
 Print 3  Cobalt Blue: 4 Funnel, Flipper; about 71 g and 3.3 h
 Wrote    marbleduct-emma-m.zip
@@ -147,9 +147,9 @@ These runs were sliced with Bambu Studio's standard profile:
 
 | Word         | Size   | Printer | Prints | Time        | Filament |
 | ------------ | ------ | ------- | ------ | ----------- | -------- |
-| Pont du Gard | small  | A1 mini | 3      | 5 h 39 min  | 135 g    |
-| Emma         | medium | A1      | 3      | 11 h 9 min  | 254 g    |
-| aqueduct     | large  | A1      | 3      | 14 h 38 min | 312 g    |
+| Pont du Gard | small  | A1 mini | 3      | 5 h 46 min  | 135 g    |
+| Emma         | medium | A1      | 3      | 11 h 8 min  | 253 g    |
+| aqueduct     | large  | A1      | 3      | 14 h 44 min | 311 g    |
 
 Page and command line estimate weight and time of every print. The formula was fitted to eight sliced prints, from
 the test piece to a whole run. It is within 3 % of them for the weight and within 6 % for the time.
