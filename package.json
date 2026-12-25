@@ -9,20 +9,27 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "marbleduct": "dist-cli/cli.js"
+  },
+  "files": [
+    "dist-cli",
+    "src/core/font.LICENSE.txt"
+  ],
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
-    "@fontsource-variable/anybody": "^5.3.1",
-    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "fflate": "^0.8.4",
-    "manifold-3d": "^4.0.0",
-    "three": "^0.188.0"
+    "manifold-3d": "^4.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@fontsource-variable/anybody": "^5.3.1",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "fontkit": "^3.1.1",
     "playwright-core": "^1.66.1",
+    "three": "^0.188.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
@@ -31,10 +38,28 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:cli": "vite build --ssr src/cli.ts --outDir dist-cli",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "batch": "tsx scripts/batch.ts"
+    "batch": "tsx scripts/batch.ts",
+    "prepack": "npm run build:cli"
+  },
+  "keywords": [
+    "marble-run",
+    "3d-printing",
+    "3mf",
+    "generative",
+    "procedural-generation",
+    "physics-simulation",
+    "threejs",
+    "rapier",
+    "manifold"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JohnnyTheTank/marbleduct.git"
   }
 }

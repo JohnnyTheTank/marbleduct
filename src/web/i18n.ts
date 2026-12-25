@@ -90,10 +90,12 @@ const de: typeof en = {
   ],
 };
 
-const STRINGS = { en, de };
+export const STRINGS = { en, de };
 export type Key = Exclude<keyof typeof en, 'aboutText'>;
 
-let current: Language = navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
+let current: Language = globalThis.navigator?.language?.toLowerCase().startsWith('de')
+  ? 'de'
+  : 'en';
 try {
   const saved = localStorage.getItem('language');
   if (saved === 'en' || saved === 'de') current = saved;

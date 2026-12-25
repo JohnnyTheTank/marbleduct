@@ -47,7 +47,7 @@ export const PALETTES: Palette[] = [
   {
     ground: '#8fdcc2',
     word: '#7ccfb3',
-    run: '#ff5a36',
+    run: '#f04a25',
     sign: '#fff4d6',
     marbles: [
       ['#1b3fa6', '#d8e6ff'],
@@ -60,7 +60,7 @@ export const PALETTES: Palette[] = [
   {
     ground: '#ffa3c7',
     word: '#ff90bb',
-    run: '#0b8f6c',
+    run: '#0a8766',
     sign: '#ffd84a',
     marbles: [
       ['#ffd84a', '#e8344a'],
@@ -98,7 +98,7 @@ export const PALETTES: Palette[] = [
   },
   {
     ground: '#0f7a58',
-    word: '#148a65',
+    word: '#11825e',
     run: '#ffb1d0',
     sign: '#0b5c42',
     marbles: [
@@ -112,7 +112,7 @@ export const PALETTES: Palette[] = [
   {
     ground: '#7cc9ff',
     word: '#68bdfa',
-    run: '#f0402b',
+    run: '#e63622',
     sign: '#ffe04d',
     marbles: [
       ['#ffe04d', '#f0402b'],
@@ -123,8 +123,8 @@ export const PALETTES: Palette[] = [
     paper: '#7cc9ff',
   },
   {
-    ground: '#e23a2e',
-    word: '#ee4c3f',
+    ground: '#d93226',
+    word: '#cb291e',
     run: '#9fe0ff',
     sign: '#c3231a',
     marbles: [

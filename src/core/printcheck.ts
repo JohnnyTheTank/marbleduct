@@ -159,5 +159,12 @@ function findFloating(mesh: MeshData, facing: Float64Array, bed: number): Floati
       parent[i] = root;
     }
   }
+  // What never met the bed hangs in the air as a whole.
+  const tops = new Map<number, number>();
+  for (const i of order) {
+    const r = find(i);
+    if (birth[r] >= 0) tops.set(r, i);
+  }
+  for (const [r, top] of tops) settle(birth[r], top);
   return out.sort((a, b) => b.height - a.height);
 }

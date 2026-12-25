@@ -1,0 +1,218 @@
+<h1 align="center">Marbleduct</h1>
+
+<p align="center">
+  <b>Type a word. It grows into a marble run. Drop marbles into it. Print it.</b>
+</p>
+
+<p align="center">
+  <img src="docs/hero.webp" alt="Typing a word on the Marbleduct page: the track is planned as a string of beads, the marble run grows out of the ground and marbles rain through it" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/JohnnyTheTank/marbleduct/actions/workflows/ci.yml"><img src="https://github.com/JohnnyTheTank/marbleduct/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/supports-none-brightgreen" alt="Prints without supports">
+  <img src="https://img.shields.io/badge/backend-none-brightgreen" alt="No backend">
+</p>
+
+Every word is the seed of its own marble run, with spirals, funnels, stairs and a switch that sends the
+marbles left and right in turn. The same word gives the same run on every computer. Before you get to see it
+finished, nine simulated marbles have rolled through the exact shape in the file. If one of them gets lost,
+the run is thrown away and planned again.
+
+What comes out is a 3MF that prints **without supports, glue or screws**. Everything happens in your browser.
+
+<p align="center">
+  <img src="docs/sheet.webp" alt="Twelve marble runs in different colours, each grown from a different word" width="100%">
+</p>
+
+## Is this for you?
+
+**Yes**, if you have a 3D printer and a glass marble, know somebody who should get a marble run with their
+name on it, or like looking at procedural geometry and physics that hold up.
+
+**Not yet**, if you need proof on plastic. All numbers below come from simulation and from slicing with Bambu
+Studio. [No run has been printed yet](#what-is-not-proven).
+
+## Try it
+
+You need [Node.js](https://nodejs.org) 22 or newer.
+
+```bash
+git clone https://github.com/JohnnyTheTank/marbleduct.git
+cd marbleduct
+npm install
+npm run dev
+```
+
+Or skip the page and grow a file on the command line:
+
+```bash
+npm run build:cli
+node dist-cli/cli.js "Pont du Gard" --size s
+```
+
+```text
+Planned  0.50 m of track, 4 pieces
+Built    162 × 166 × 107 mm, 166 cm³
+Proven   9 of 9 marbles arrived, the first after 1.3 s
+Wrote    marbleduct-pont-du-gard-s.3mf
+```
+
+| Option | | Default |
+| --- | --- | --- |
+| `-s`, `--size` | `s`, `m` or `l`: footprint of up to 172, 208 or 244 mm | `m` |
+| `-b`, `--marble` | marble diameter in mm, 12 to 20 | `16` |
+| `-o`, `--out` | output file, `.3mf` or `.stl` | from the word |
+| `--json` | print the test report as JSON | |
+
+## On the page
+
+|  |  |
+| --- | --- |
+| **Space** or the big marble | drops a marble |
+| **Let it rain** | sixty of them |
+| **Ride along** | puts the camera behind the next marble |
+| Drag, scroll or pinch | turn the run and look closer |
+| Just type | starts a new word |
+
+The page speaks English and German, works with keyboard and touch, and respects reduced motion.
+
+<p align="center">
+  <img src="docs/ride.webp" alt="The camera follows a marble down the track, through arches and around a spiral" width="100%">
+</p>
+
+## Print it
+
+Two walls, 15 % infill, 0.2 mm layers, no supports. PLA is fine.
+
+These runs were sliced with Bambu Studio's standard profile, without a warning:
+
+| Word | Size | Printer | Time | Filament |
+| --- | --- | --- | --- | --- |
+| Pont du Gard | small | A1 mini | 5 h 16 min | 132 g |
+| marbleduct | medium | A1 | 9 h 22 min | 238 g |
+| aqueduct | large, two colours | A1 | 16 h 27 min | 395 g |
+
+* **Two colours are optional.** The letters on the desk are a part of their own, so an AMS or a second
+  extruder can print them in another colour. With one filament they come out raised.
+* **The small loose part is the flipper** of the switch. Put it on the pin where the track parts, with the
+  long tongue pointing uphill. It has to turn freely.
+* **Drop marbles one or two at a time.** That is what the runs are tested for.
+
+## How it works
+
+```mermaid
+flowchart LR
+  word([word]) --> planner[Planner]
+  planner -->|centre line| solid[Solid geometry]
+  solid --> print{Prints without<br>supports?}
+  print -->|yes| sim{Nine marbles<br>arrive?}
+  sim -->|yes| file([3MF])
+  print -->|no| planner
+  sim -->|no| planner
+```
+
+**Planner.** The track is planned backwards, from the finish bowl up to the hopper. That way each piece knows
+what it stands on. A depth-first search with backtracking tries up to 16 plans and keeps the best: long track,
+many kinds of pieces, crossings, a compact footprint.
+
+**Geometry.** [Manifold](https://github.com/elalish/manifold) joins everything into one watertight solid. Every
+channel is a hexagonal gutter whose underside slopes at 45 degrees into a thin arcade wall. At the end, the
+tunnel a marble needs is swept along the whole track and cut out of everything at once. Its roof is a 45 degree
+gable, so wherever a wall crosses an older track, the crossing becomes an arch by itself.
+
+**Proof.** [Rapier](https://rapier.rs) rolls marbles through the exported mesh itself, not through a simplified
+stand-in, with 600 steps per second and rolling resistance. The trials: as planned, off-centre, on rough and on
+slippery plastic, bouncy, too small, too large, and two marbles at once.
+
+**The same everywhere.** Browsers round sines and cosines differently, and one wrong digit is enough for another
+run. The core therefore only uses arithmetic that is exactly specified, with sine, cosine and friends of its
+own. Node and Safari's engine produce the same plans bit for bit.
+
+### The switch
+
+<img src="docs/switch.webp" alt="Close-up of the switch: a flipper on a pin turns with every marble and sends the next one to the other side" width="420" align="right">
+
+A flipper on a pin closes one lane. The marble that takes the other one pushes an arm aside, like a turnstile,
+and that sets the tongue for the next marble. No spring, no magnet, only the weight of a glass marble.
+
+The first version alternated perfectly, until two marbles arrived touching each other. Then it jammed, every
+single time: the second marble was already next to the tongue and held it.
+
+What fixed it came out of a test bench that tried more than a hundred shapes. The tongue is now so short that its tip
+crosses the track exactly where two marbles touch, and the lanes drop steeply right behind the fork, so the
+marble at the arm pushes harder than the one behind it pushes back. Trains of five touching marbles are now
+told apart, one by one.
+
+<br clear="both">
+
+### 120 frames per second
+
+Simulation and drawing never wait for each other. The physics runs 90 ms ahead in a worker and sends states with
+time stamps, the page only blends between them. Light is almost free: how much sky each point sees is baked into
+a small volume once per run, the sun's shadow map is only drawn while the run grows, and marbles cast their
+shadows through a coarse 3D texture. One marble costs as much as a hundred.
+
+Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 1720 pixels), large run:
+
+| | Frames per second | Slowest frame | CPU per frame | GPU per frame |
+| --- | --- | --- | --- | --- |
+| Three marbles | 144 | 10.9 ms | 0.2 ms | 2.1 ms |
+| Rain, 60 marbles | 144 | 8.7 ms | 0.2 ms | 2.0 ms |
+| Ride along | 144 | 8.8 ms | 0.2 ms | 2.1 ms |
+
+If a GPU cannot keep up, the page lowers its resolution before it drops frames.
+
+## Tested on @@TOTAL@@ words
+
+@@MASS@@
+
+Several marbles at once, on @@CROWDRUNS@@ runs of all sizes:
+
+@@CROWD@@
+
+A handful poured in at once wedges in the hopper about every second time. The outlet is only 1.3 marbles wide,
+and none of the hopper shapes on the test bench got rid of it. On the page a small tap frees them. On your desk
+that is your finger.
+
+## What is not proven
+
+* **No run has been printed yet.** The slicer is happy, the simulation is happy, but friction, layer lines and
+  stringing are guesses until somebody prints one. If you do, please open an issue, with a photo if you can.
+* **The flipper is the most delicate part.** Its hole is 0.4 mm wider than the pin all around. If your printer
+  runs tight, widen it with a drill bit.
+* **Marbles differ.** Measure yours. The runs tolerate 0.8 mm more or less in diameter.
+
+## Prior art
+
+* [Marble Fountain](https://github.com/Will-Morr/MarbleFountain) by Will Morrison grows large, dense sculptures
+  for steel balls, with a motor and a screw lift
+  ([Hackaday](https://hackaday.com/2025/11/09/mesmerizing-marble-runs-from-procedural-generation)). It is written in
+  Python and OpenSCAD and far wilder than anything here. Marbleduct is the small sibling for the desk: no motor, no
+  supports, no installation, and a test before the print.
+* An earlier [generator from 2020](https://hackaday.com/2020/03/04/procedurally-generating-marble-runs), also on
+  Hackaday.
+
+## Development
+
+```bash
+npm test                              # unit tests, a full run through the pipeline, the switch
+npm run batch -- 20 s,m,l -v          # 60 words through everything, with statistics
+npx tsx scripts/crowd.ts 5 m,l -v     # several marbles at once
+npx tsx scripts/switch-train.ts 24    # touching marbles on the switch
+npx tsx scripts/fps.ts aqueduct l 1512x860@2 --window   # frame times (after npm run build)
+```
+
+| Folder | |
+| --- | --- |
+| `src/core` | planner, geometry, simulation, export; no DOM, runs in Node and in workers |
+| `src/web` | the page |
+| `src/cli.ts` | the command line |
+| `scripts` | test benches, measurements and the camera for the pictures above |
+
+## License
+
+[MIT](LICENSE). The letters on the desk come from [Anybody](https://github.com/Etcetera-Type-Co/Anybody), the page
+also uses [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk). Both are under the
+[SIL Open Font License](src/core/font.LICENSE.txt).

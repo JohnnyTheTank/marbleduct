@@ -1,0 +1,14 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`planner > grows the same run on every computer 1`] = `
+[
+  1673430744,
+  4222798457,
+  2387649202,
+  1815645664,
+  456173508,
+  1940769997,
+  1234569998,
+  69007008,
+]
+`;
