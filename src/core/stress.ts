@@ -59,7 +59,9 @@ export async function stressTest(
   const trials: StressReport['trials'] = [];
   let passed = true;
   for (const trial of TRIALS) {
-    const result = rollMarble(mesh, plan, trial.options(plan));
+    // Every other trial finds the switch set to the other lane.
+    const side = trials.length % 2 ? -1 : 1;
+    const result = rollMarble(mesh, plan, { side, ...trial.options(plan) });
     trials.push({ id: trial.id, result });
     await options.onTrial?.(trial.id, result);
     if (result.outcome !== 'finished') {

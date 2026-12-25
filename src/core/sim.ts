@@ -5,7 +5,7 @@
  * what the printer makes. Rapier works in centimetres here, everything outside in millimetres.
  */
 import type { RevoluteImpulseJoint, RigidBody, World } from '@dimforge/rapier3d-compat';
-import { flipperOutlines, flipperSpec } from './flipper.ts';
+import { flipperOutlines, flipperSpec, undersides } from './flipper.ts';
 import type { MeshData } from './geometry.ts';
 import type { TrackSpec } from './params.ts';
 import type { Plan, SwitchInfo } from './types.ts';
@@ -84,9 +84,10 @@ export class MarbleWorld {
         .setAngularDamping(FLIPPER_DRAG)
         .setCanSleep(false),
     );
-    for (const outline of flipperOutlines(f)) {
+    const under = undersides(f);
+    for (const [i, outline] of flipperOutlines(f).entries()) {
       const points = outline.flatMap(([x, y]) => [
-        ...[x * CM, y * CM, f.bottom * CM],
+        ...[x * CM, y * CM, under[i] * CM],
         ...[x * CM, y * CM, f.top * CM],
       ]);
       const shape = RAPIER.ColliderDesc.convexHull(new Float32Array(points));
@@ -201,6 +202,8 @@ export interface RunOptions {
   offset?: [number, number];
   /** Drops a second marble at the same moment, which has to arrive as well. */
   partner?: [number, number];
+  /** Side the flipper's tongue starts on. */
+  side?: 1 | -1;
   maxTime?: number;
   record?: boolean;
 }
@@ -208,7 +211,7 @@ export interface RunOptions {
 /** Rolls one marble, or two, and reports how it went. */
 export function rollMarble(mesh: MeshData, plan: Plan, options: RunOptions = {}): RunResult {
   const world = new MarbleWorld(mesh, options.surface);
-  for (const { fork } of plan.pieces) if (fork) world.addFlipper(fork, plan.track);
+  for (const { fork } of plan.pieces) if (fork) world.addFlipper(fork, plan.track, options.side);
   const { record = false, maxTime = 12 + plan.length / 40, offset = [0, 0], partner } = options;
   const radius = options.radius ?? plan.track.ball;
   const samples = plan.pieces.flatMap((p) => p.chunks.flat());

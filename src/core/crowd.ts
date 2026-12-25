@@ -1,13 +1,16 @@
 /** Many marbles on one run: feeding them in, noticing which arrive, and unsticking jams. */
 import type { MeshData } from './geometry.ts';
+import { trackSpec } from './params.ts';
 import { type Marble, MarbleWorld, SIM_DT, type Surface } from './sim.ts';
-import type { Start } from './types.ts';
+import type { Start, SwitchInfo } from './types.ts';
 
 export interface Course {
   /** Marble diameter in mm. */
   marble: number;
   start: Start;
   finish: { x: number; y: number; r: number };
+  /** Switches with a flipper. */
+  forks?: SwitchInfo[];
 }
 
 export interface Rolling {
@@ -48,6 +51,7 @@ export class Crowd {
   constructor(mesh: MeshData, course: Course, surface?: Surface) {
     this.world = new MarbleWorld(mesh, surface);
     this.course = course;
+    for (const fork of course.forks ?? []) this.world.addFlipper(fork, trackSpec(course.marble));
   }
 
   drop(dx = 0, dy = 0, height = 34): Rolling {

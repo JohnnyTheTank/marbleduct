@@ -18,7 +18,7 @@ parentPort?.on('message', async ({ seed, size }: { seed: string; size: SizeId })
             .join(' ');
         }
         if (s.id === 'rejected')
-          rejections.push(s.reason === 'floating' ? `floating ${last}` : 'stress');
+          rejections.push(s.reason === 'floating' ? `floating ${last}` : s.reason);
       },
     });
     const d = run.solid;

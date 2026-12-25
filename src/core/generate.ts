@@ -1,7 +1,9 @@
 /** From a word to a run that is planned, built, checked for printing and proven by simulation. */
+import { buildFlipper, flipperSpec } from './flipper.ts';
 import { buildRun, describe, type MeshData, type Solid, toMesh } from './geometry.ts';
 import { loadKernel } from './kernel.ts';
 import { SIZES, type SizeId, trackSpec } from './params.ts';
+import { park } from './parking.ts';
 import { planRun } from './planner.ts';
 import { checkPrint, type PrintCheck } from './printcheck.ts';
 import { normalizeSeed } from './rng.ts';
@@ -23,10 +25,12 @@ export interface GenerateOptions {
 
 export class CancelledError extends Error {}
 
-/** What is printed: the run with its desk, and the letters that stand on it. */
+/** What is printed: the run with its desk, the letters on it, and the flipper of the switch. */
 export interface Parts {
   run: MeshData;
   letters: MeshData | null;
+  /** Its pin's hole is at the origin; `at` is its place on the bed. */
+  flipper: { mesh: MeshData; at: [number, number] } | null;
 }
 
 export type Stage =
@@ -35,7 +39,7 @@ export type Stage =
   | { id: 'checked'; check: PrintCheck; repairs: number }
   | { id: 'trial'; trial: TrialId; result: RunResult }
   | { id: 'proven'; report: StressReport }
-  | { id: 'rejected'; reason: 'floating' | 'stress' };
+  | { id: 'rejected'; reason: 'floating' | 'stress' | 'crowded' };
 
 export interface MarbleRun {
   plan: Plan;
@@ -78,7 +82,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
       const bare = buildRun(k, plan, { solid: filled });
       const run = sign ? bare.add(sign.desk) : bare;
       const whole = sign ? run.add(sign.letters) : run;
-      parts = { run: toMesh(run), letters: sign ? toMesh(sign.letters) : null };
+      parts = { run: toMesh(run), letters: sign ? toMesh(sign.letters) : null, flipper: null };
       solid = describe(whole);
       for (const m of new Set([bare, run, whole])) m.delete();
       check = checkPrint(solid.mesh);
@@ -93,6 +97,18 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
     if (bad.length > 0) {
       onStage?.({ id: 'rejected', reason: 'floating' });
       continue;
+    }
+    if (plan.pieces.some((p) => p.fork)) {
+      const { tongue, arm } = flipperSpec(track);
+      const at = park(solid.mesh, SIZES[size].footprint, tongue + arm);
+      if (!at) {
+        onStage?.({ id: 'rejected', reason: 'crowded' });
+        continue;
+      }
+      const flipper = buildFlipper(k, track);
+      // The pin is not in the middle of the part.
+      parts.flipper = { mesh: toMesh(flipper), at: [at[0] + (tongue - arm * 0.4) / 2, at[1]] };
+      flipper.delete();
     }
     onStage?.({ id: 'built', plan, solid, parts });
 

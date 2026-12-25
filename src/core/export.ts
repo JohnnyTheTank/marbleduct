@@ -13,7 +13,16 @@ export interface ExportPart {
 export function exportParts(word: string, parts: Parts, colors: [string, string]): ExportPart[] {
   const out = [{ name: `Marble run "${word}"`, mesh: parts.run, color: colors[0] }];
   if (parts.letters) out.push({ name: `Letters "${word}"`, mesh: parts.letters, color: colors[1] });
+  if (parts.flipper) {
+    const { mesh, at } = parts.flipper;
+    out.push({ name: 'Flipper, goes onto the pin', mesh: shift(mesh, ...at), color: colors[1] });
+  }
   return out;
+}
+
+function shift(mesh: MeshData, x: number, y: number): MeshData {
+  const positions = mesh.positions.map((v, i) => v + (i % 3 === 0 ? x : i % 3 === 1 ? y : 0));
+  return { positions, indices: mesh.indices };
 }
 
 export interface ExportInfo {
@@ -100,14 +109,22 @@ export function to3mf(parts: ExportPart[], info: ExportInfo, thumbnail?: Uint8Ar
   return zipSync(files, { level: 6 });
 }
 
-/** Binary STL of one mesh. */
-export function toStl(mesh: MeshData): Uint8Array {
-  const { positions: v, indices } = mesh;
-  const n = indices.length / 3;
-  const out = new DataView(new ArrayBuffer(84 + n * 50));
-  out.setUint32(80, n, true);
-  for (let i = 0; i < n; i++) {
-    const o = 84 + i * 50;
+/** Binary STL with all parts in their places. */
+export function toStl(parts: ExportPart[]): Uint8Array {
+  const total = parts.reduce((sum, p) => sum + p.mesh.indices.length / 3, 0);
+  const out = new DataView(new ArrayBuffer(84 + total * 50));
+  out.setUint32(80, total, true);
+  let o = 84;
+  for (const { mesh } of parts) {
+    writeFacets(out, o, mesh);
+    o += (mesh.indices.length / 3) * 50;
+  }
+  return new Uint8Array(out.buffer);
+}
+
+function writeFacets(out: DataView, start: number, { positions: v, indices }: MeshData): void {
+  for (let i = 0; i < indices.length / 3; i++) {
+    const o = start + i * 50;
     const [a, b, c] = [indices[i * 3] * 3, indices[i * 3 + 1] * 3, indices[i * 3 + 2] * 3];
     const ux = v[b] - v[a];
     const uy = v[b + 1] - v[a + 1];
@@ -126,7 +143,6 @@ export function toStl(mesh: MeshData): Uint8Array {
       for (let q = 0; q < 3; q++) out.setFloat32(o + 12 + j * 12 + q * 4, v[p + q], true);
     });
   }
-  return new Uint8Array(out.buffer);
 }
 
 export function fileName(word: string, size: string): string {

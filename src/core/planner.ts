@@ -8,6 +8,7 @@
  */
 import { arc, downhill, line, type P } from './curves.ts';
 import { clamp, cos, dist, PI, sin, smooth, TAU } from './dmath.ts';
+import { flipperSpec, switchLanes } from './flipper.ts';
 import type { SizeSpec, TrackSpec } from './params.ts';
 import { createRng, type Rng } from './rng.ts';
 import type {
@@ -230,6 +231,11 @@ class Climb {
           cos(p.h) * (piece.funnel.cy - p.y) - sin(p.h) * (piece.funnel.cx - p.x) > 0 ? 1 : -1;
         next.away = -side;
       }
+      if (piece.fork) {
+        // Nothing may stand in the room where the flipper turns.
+        const r = flipperSpec(this.t).tongue - this.t.ro + 1;
+        this.obstacles.push({ x: piece.fork.x, y: piece.fork.y, r, until: next.s });
+      }
       const result = this.climb(next, depth + 1);
       if (result) return result;
       this.placed.pop();
@@ -241,15 +247,17 @@ class Climb {
 
   private push(piece: Placed, state: State): void {
     this.placed.push(piece);
-    let s = state.s;
-    let prev: P | null = null;
-    for (const chunk of piece.chunks) {
-      for (const p of chunk) {
-        if (prev) s += dist(p.x, p.y, prev.x, prev.y);
-        prev = p;
-        const q = { x: p.x, y: p.y, z: p.z, s, head: piece.sink ?? 0 };
-        this.points.push(q);
-        this.grid.add(q);
+    for (const lane of piece.lane ? [[piece.lane], piece.chunks] : [piece.chunks]) {
+      let s = state.s;
+      let prev: P | null = null;
+      for (const chunk of lane) {
+        for (const p of chunk) {
+          if (prev) s += dist(p.x, p.y, prev.x, prev.y);
+          prev = p;
+          const q = { x: p.x, y: p.y, z: p.z, s, head: piece.sink ?? 0 };
+          this.points.push(q);
+          this.grid.add(q);
+        }
       }
     }
   }
@@ -272,6 +280,13 @@ class Climb {
   /** Returns the length of wall without footing at the end of the piece, or -1 if it does not fit. */
   private fits(piece: Placed, state: State): number {
     const { t } = this;
+    if (piece.lane && piece.fork) {
+      const { lane, fork } = piece;
+      if (this.fits({ kind: 'curve', chunks: [lane] }, state) < 0) return -1;
+      const pillar = t.pillar + t.rc + 0.8;
+      if (this.grid.near(fork.x, fork.y, pillar, (q) => dist(fork.x, fork.y, q.x, q.y) < pillar))
+        return -1;
+    }
     const beside = 2 * t.rc + t.wall + 0.4;
     const footing = t.rc + t.curtain / 2 + 0.6;
     if (piece.funnel && !this.funnelFits(piece.funnel, state)) return -1;
@@ -377,7 +392,7 @@ class Climb {
     }
     const left = this.top - state.z;
     const afterTurn = state.last === 'curve' || state.last === 'helix' || state.last === 'wave';
-    const kinds: PieceKind[] = ['straight', 'curve', 'wave', 'helix', 'stairs', 'funnel'];
+    const kinds: PieceKind[] = ['straight', 'curve', 'wave', 'helix', 'stairs', 'funnel', 'switch'];
     const weights = [
       afterTurn ? 3 : 0.8,
       afterTurn ? 3 : 5,
@@ -390,6 +405,7 @@ class Climb {
       state.last !== 'helix'
         ? 2.6
         : 0,
+      n('switch') < 1 && left > 16 ? 2.4 : 0,
     ];
     switch (kinds[rng.weighted(weights)]) {
       case 'straight':
@@ -405,6 +421,8 @@ class Climb {
         return this.stairs(state);
       case 'funnel':
         return this.funnel(state);
+      case 'switch':
+        return this.fork(state);
       default:
         return this.curve(
           state,
@@ -479,6 +497,16 @@ class Climb {
       from = { ...end, z: end.z + (i < steps - 1 ? rise : 0) };
     }
     return { kind: 'stairs', chunks, sink: rise };
+  }
+
+  private fork(state: State): Placed {
+    const { main, other, fork } = switchLanes(
+      this.pose(state),
+      this.rng.chance(0.5) ? 1 : -1,
+      this.rng.range(0.058, 0.066),
+      this.t,
+    );
+    return { kind: 'switch', chunks: [main], lane: other, fork };
   }
 
   private funnel(state: State): Placed {
@@ -559,6 +587,7 @@ class Climb {
     const special =
       (kinds.has('helix') ? 1 : 0) +
       (kinds.has('funnel') ? 1.2 : 0) +
+      (kinds.has('switch') ? 1.4 : 0) +
       (kinds.has('stairs') ? 0.6 : 0);
     return (
       length / (this.size.height * 10) + special + (kinds.has('wave') ? 0.4 : 0) + spread * 1.5

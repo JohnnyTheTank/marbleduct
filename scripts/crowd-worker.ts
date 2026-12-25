@@ -5,7 +5,8 @@ import { generate } from '../src/core/generate.ts';
 parentPort?.on('message', async ({ seed, size }) => {
   const run = await generate(seed, { size });
   const { plan, solid } = run;
-  const course = { marble: plan.track.ball * 2, start: plan.start, finish: plan.finish };
+  const forks = plan.pieces.flatMap((p) => p.fork ?? []);
+  const course = { marble: plan.track.ball * 2, start: plan.start, finish: plan.finish, forks };
   const funnels = plan.pieces.flatMap((p) => (p.funnel ? [p.funnel] : []));
   const out: any[] = [];
   for (const [name, together, count] of [
@@ -36,6 +37,8 @@ parentPort?.on('message', async ({ seed, size }) => {
           funnels.some((f) => Math.hypot(m.x - f.cx, m.y - f.cy) < f.r && Math.abs(m.z - f.z) < 25)
         )
           return 'funnel';
+        if (forks.some((f) => Math.hypot(m.x - f.x, m.y - f.y) < 50 && Math.abs(m.z - f.z) < 14))
+          return 'switch';
         return 'track';
       });
     out.push({

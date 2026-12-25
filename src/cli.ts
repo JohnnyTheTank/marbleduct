@@ -66,12 +66,13 @@ const run = await generate(word, {
       );
   },
 });
-const { solid, parts } = run;
+const { solid } = run;
+const printed = exportParts(word, run.parts, ['#F2B632', '#1F3FA8']);
 writeFileSync(
   out,
   /\.stl$/i.test(out)
-    ? toStl(solid.mesh)
-    : to3mf(exportParts(word, parts, ['#F2B632', '#1F3FA8']), {
+    ? toStl(printed)
+    : to3mf(printed, {
         title: `Marbleduct: ${word}`,
         description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
       }),
