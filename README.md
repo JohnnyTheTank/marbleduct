@@ -232,6 +232,7 @@ npm run batch -- 20 s,m,l -v          # 60 words through everything, with statis
 npx tsx scripts/crowd.ts 5 m,l -v     # several marbles at once
 npx tsx scripts/switch-train.ts 24    # touching marbles on the switch
 npx tsx scripts/fps.ts aqueduct l 1512x860@2 --window   # frame times (after npm run build)
+npx tsx scripts/monkey.ts 60 1        # presses, types and drags on the page at random
 ```
 
 | Folder       |                                                                            |
