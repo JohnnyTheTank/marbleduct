@@ -1,27 +1,51 @@
 #!/usr/bin/env node
-import { statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
-import { estimatePrint } from './core/estimate.ts';
-import { type ExportInfo, type ExportPart, exportParts, to3mf, toStl } from './core/export.ts';
+import { toStl } from './core/export.ts';
+import { FILAMENTS, type Filament } from './core/filaments.ts';
+import { bundle, type Order, printFile } from './core/files.ts';
 import { generate } from './core/generate.ts';
+import { layerAbove, titlesOf } from './core/guide.ts';
+import { loadKernel } from './core/kernel.ts';
+import { join, LIMITS, MAKING, type Making, MODES, type Mode } from './core/make.ts';
 import { fileName } from './core/names.ts';
+import { MAX_COLOURS, paint, SCHEMES, type Scheme } from './core/paint.ts';
 import { SIZES, type SizeId } from './core/params.ts';
+import { moved } from './core/pose.ts';
+import { printsOf } from './core/prints.ts';
 import { MAX_WORD } from './core/rng.ts';
 import { TEST_MARBLES } from './core/stress.ts';
-import { testPiece, testPieceInfo } from './core/testpiece.ts';
+import { testPieceFile } from './core/testpiece.ts';
 
 const HELP = `marbleduct <word> [options]
-marbleduct --test-piece [--marble <mm>] [--out <file>]
+marbleduct --test-piece [options]
 
-Grows a marble run from a word, proves it with a physics simulation and writes a 3MF.
+Grows a marble run from a word, proves it with a physics simulation and writes the files to print it:
+a ZIP with one 3MF per colour and instructions, or a single 3MF for a run in one piece.
 
-  -s, --size <s|m|l>    largest footprint: 172, 208 or 244 mm (default: m)
-  -b, --marble <mm>     marble diameter, 12 to 20 (default: 16)
-  -o, --out <file>      output file, .3mf or .stl (default: named after the word)
-      --json            print the report as JSON
-      --test-piece      only the switch, to see whether its flipper turns on your printer
-  -h, --help            show this help
+  -s, --size <s|m|l>      largest footprint: 172, 208 or 244 mm (default: m)
+  -b, --marble <mm>       marble diameter, 12 to 20 (default: 16)
+  -o, --out <file>        output file, .zip, .3mf or .stl (default: named after the word)
+
+  -c, --colours <list>    1 to ${MAX_COLOURS} colours of Bambu Lab PLA Basic, by name or number
+                          (default: "sunflower yellow, cobalt blue, jade white")
+      --share <how>       ${SCHEMES.join(', ')}: which part gets which colour (default: kind)
+
+      --print <how>       parts: taken apart, a print for every colour (default)
+                          stripes: in one piece, the colour changes with the height
+                          mixed: in one piece, for printers with an AMS
+      --ams               stripes: the printer changes the filament by itself
+      --bed <mm>          width of the print bed, ${LIMITS.bed.join(' to ')} (default: ${MAKING.bed})
+      --base              parts: with a base plate that holds them
+      --small             parts: also cut between parts of the same colour
+      --edge <mm>         how much is taken off sharp edges, ${LIMITS.edge.join(' to ')} (default: ${MAKING.edge})
+      --gap <mm>          clearance between parts, ${LIMITS.gap.join(' to ')} (default: ${MAKING.gap})
+
+      --test-piece        only a joint and the switch, to see whether they fit on your printer
+      --list-colours      show all colours and their numbers
+      --json              print the report as JSON
+  -h, --help              show this help
 `;
 
 function fail(message: string): never {
@@ -40,11 +64,45 @@ const { values, positionals } = parseArgs({
     size: { type: 'string', short: 's', default: 'm' },
     marble: { type: 'string', short: 'b', default: '16' },
     out: { type: 'string', short: 'o' },
+    colours: { type: 'string', short: 'c', default: 'sunflower yellow, cobalt blue, jade white' },
+    colors: { type: 'string' },
+    share: { type: 'string', default: 'kind' },
+    print: { type: 'string', default: MAKING.mode },
+    ams: { type: 'boolean', default: false },
+    bed: { type: 'string', default: String(MAKING.bed) },
+    base: { type: 'boolean', default: false },
+    small: { type: 'boolean', default: false },
+    edge: { type: 'string', default: String(MAKING.edge) },
+    gap: { type: 'string', default: String(MAKING.gap) },
     json: { type: 'boolean', default: false },
     'test-piece': { type: 'boolean', default: false },
+    'list-colours': { type: 'boolean', default: false },
+    'list-colors': { type: 'boolean', default: false },
     help: { type: 'boolean', short: 'h', default: false },
   },
 });
+
+/** A number from the command line within its limits. */
+function within(name: string, text: string, [lo, hi]: readonly [number, number]): number {
+  const n = Number(text);
+  if (!(text.trim() && n >= lo && n <= hi)) fail(`--${name} has to be between ${lo} and ${hi} mm.`);
+  return n;
+}
+
+function oneOf<T extends string>(name: string, text: string, all: readonly T[]): T {
+  return all.find((x) => x === text) ?? fail(`--${name} has to be one of ${all.join(', ')}.`);
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function spool(text: string): Filament {
+  const found = FILAMENTS.find((f) => [f.code, f.en, f.de].some((x) => plain(x) === plain(text)));
+  return found ?? fail(`There is no PLA Basic "${text}". --list-colours shows what there is.`);
+}
+
+if (values['list-colours'] || values['list-colors']) {
+  console.log(FILAMENTS.map((f) => `${f.code}  ${f.hex}  ${f.en}`).join('\n'));
+  process.exit(0);
+}
 const given = positionals.join(' ').trim().replace(/\s+/g, ' ');
 const word = [...given].slice(0, MAX_WORD).join('').trim();
 if (values.help || (!word && !values['test-piece'])) {
@@ -55,42 +113,76 @@ if (!Object.hasOwn(SIZES, values.size)) fail(`Unknown size "${values.size}". Use
 const size = values.size as SizeId;
 const marble = Number(values.marble);
 if (!(marble >= 12 && marble <= 20)) fail('The marble has to be between 12 and 20 mm.');
-const name = values['test-piece'] ? testPieceInfo(marble).name : fileName(word, size, marble);
-const out = values.out ?? `${name}.3mf`;
-if (!/\.(3mf|stl)$/i.test(out)) fail('The output file has to end in .3mf or .stl.');
-const folder = statSync(dirname(out), { throwIfNoEntry: false });
-if (!folder?.isDirectory()) fail(`There is no folder "${dirname(out)}".`);
+const spools = (values.colors ?? values.colours)
+  .split(',')
+  .filter((c) => c.trim())
+  .map(spool);
+if (spools.length < 1 || spools.length > MAX_COLOURS)
+  fail(`Between 1 and ${MAX_COLOURS} colours, please.`);
+const scheme = oneOf<Scheme>('share', values.share, SCHEMES);
+const making: Making = {
+  mode: oneOf<Mode>('print', values.print, MODES),
+  ams: values.ams,
+  stripes: null,
+  bed: within('bed', values.bed, LIMITS.bed),
+  small: values.small,
+  base: values.base,
+  edge: within('edge', values.edge, LIMITS.edge),
+  gap: within('gap', values.gap, LIMITS.gap),
+};
 
-const COLORS: [string, string] = ['#F2B632', '#1F3FA8'];
-const write = (parts: ExportPart[], info: ExportInfo) =>
-  writeFileSync(out, /\.stl$/i.test(out) ? toStl(parts) : to3mf(parts, info));
+/** Refuses a name that cannot be written before the work begins. */
+function target(name: string, endings: string[]): string {
+  const out = values.out ?? `${name}${endings[0]}`;
+  if (!endings.some((e) => out.toLowerCase().endsWith(e)))
+    fail(`The output file has to end in ${endings.join(' or ')}.`);
+  const folder = statSync(dirname(out), { throwIfNoEntry: false });
+  if (!folder?.isDirectory()) fail(`There is no folder "${dirname(out)}".`);
+  return out;
+}
 
 if (values['test-piece']) {
-  const { parts } = await testPiece(marble);
-  const info = testPieceInfo(marble);
-  write(exportParts(info.word, parts, [COLORS[0], COLORS[0]]), info);
-  console.log(values.json ? JSON.stringify({ marble, file: out }) : `Wrote    ${out}`);
+  const { name, data, print } = await testPieceFile(marble, making, spools[0].hex);
+  const out = target(name, ['.3mf']);
+  writeFileSync(out, data);
+  const { grams, hours } = print;
+  console.log(
+    values.json
+      ? JSON.stringify({ marble, file: out, print: { grams, hours } })
+      : `Wrote    ${out}, about ${grams.toFixed(0)} g and ${hours.toFixed(1)} h`,
+  );
   process.exit(0);
 }
 
+const out = target(
+  fileName(word, size, marble),
+  making.mode === 'parts' ? ['.zip', '.stl'] : ['.3mf', '.zip', '.stl'],
+);
 const say = (text: string) => {
   if (!values.json) console.log(text);
 };
 if (word !== given) say(`Cut to   "${word}", ${MAX_WORD} characters are the limit`);
+let colours: number[] = [];
 const run = await generate(word, {
   size,
   marble,
+  making,
+  colours: (zones) => {
+    colours = paint(
+      zones.map((z) => z.kind),
+      spools.map((s) => s.hex),
+      scheme,
+      word,
+    );
+    return colours;
+  },
   onStage: (stage) => {
     if (stage.id === 'planned')
       say(
         `Planned  ${(stage.plan.length / 1000).toFixed(2)} m of track, ${stage.plan.pieces.length} pieces`,
       );
-    if (stage.id === 'built') {
-      const { grams, hours } = estimatePrint(stage.parts);
-      say(
-        `Built    ${stage.solid.size.map((x) => x.toFixed(0)).join(' × ')} mm, about ${grams.toFixed(0)} g and ${hours.toFixed(0)} h on a Bambu Lab A1`,
-      );
-    }
+    if (stage.id === 'built')
+      say(`Built    ${stage.solid.size.map((x) => x.toFixed(0)).join(' × ')} mm`);
     if (stage.id === 'rejected') say('Rejected, planning another one');
     if (stage.id === 'proven')
       say(
@@ -98,23 +190,64 @@ const run = await generate(word, {
       );
   },
 });
-const { solid } = run;
-write(exportParts(word, run.parts, COLORS), {
-  title: `Marbleduct: ${word}`,
-  description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
-});
+const { solid, bodies, zones } = run;
+const prints = printsOf(bodies, colours, making, spools.length);
+const titles = titlesOf(bodies, zones, 'en');
+const order: Order = {
+  word,
+  size,
+  marble,
+  bodies,
+  colours,
+  making,
+  hexes: spools.map((s) => s.hex),
+  names: spools.map((s) => s.en),
+  titles,
+};
+const k = await loadKernel();
+let wrote = out;
+if (/\.zip$/i.test(out)) {
+  writeFileSync(out, bundle(k, { order, prints, spools, tongue: 'en' }));
+} else if (/\.stl$/i.test(out)) {
+  // Every print is a file of its own, because a STL knows neither beds nor colours.
+  const write = (path: string, items: (typeof prints)[number]['items']) =>
+    writeFileSync(path, toStl(join(items.map(({ body, pose }) => moved(bodies[body].mesh, pose)))));
+  if (prints.length === 1) write(out, prints[0].items);
+  else {
+    const folder = out.replace(/\.stl$/i, '');
+    wrote = `${folder}/`;
+    mkdirSync(folder, { recursive: true });
+    prints.forEach((p, i) => {
+      write(`${folder}/${String(i + 1).padStart(2, '0')}.stl`, p.items);
+    });
+  }
+} else writeFileSync(out, printFile(k, order, prints[0]));
+run.maker.free();
+
 if (values.json) {
   console.log(
     JSON.stringify({
       word,
       size,
       marble,
-      file: out,
+      file: wrote,
       dimensions: solid.size,
       volume: solid.volume,
-      print: estimatePrint(run.parts),
       length: run.plan.length,
       pieces: run.plan.pieces.map((p) => p.kind),
+      prints: prints.map((p) => ({
+        colours: p.colours.map((c) => spools[c].code),
+        parts: p.items.map((i) => titles[i.body]),
+        changes: p.changes.map(({ z, colour }) => ({
+          layer: layerAbove(z),
+          z,
+          colour: spools[colour].code,
+        })),
+        swaps: p.swaps,
+        grams: p.grams,
+        hours: p.hours,
+        fits: p.fits,
+      })),
       missing: run.missing,
       trials: run.report.trials.map((t) => ({
         id: t.id,
@@ -124,7 +257,15 @@ if (values.json) {
     }),
   );
 } else {
+  prints.forEach((p, i) => {
+    say(
+      `Print ${i + 1}  ${p.colours.map((c) => spools[c].en).join(', ')}: ${p.items.map((x) => titles[x.body]).join(', ')}; about ${p.grams.toFixed(0)} g and ${p.hours.toFixed(1)} h${p.fits ? '' : `, too large for a bed of ${making.bed} mm`}`,
+    );
+    if (!making.ams && making.mode === 'stripes')
+      for (const { z, colour } of p.changes)
+        say(`         Pause at layer ${layerAbove(z)} (${z} mm), then ${spools[colour].en}`);
+  });
   if (run.missing.length > 0)
     console.log(`Left out ${run.missing.join(' ')}, the font has no such letters`);
-  console.log(`Wrote    ${out}`);
+  console.log(`Wrote    ${wrote}`);
 }

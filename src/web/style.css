@@ -9,6 +9,10 @@
   --glass: #ff5a3c;
   --ribbon: #fff1e0;
   --pad: clamp(1rem, 2.4vw, 2.2rem);
+  --marble:
+    radial-gradient(ellipse 15% 11% at 34% 26%, #fff 60%, transparent 100%),
+    radial-gradient(circle at 18% 118%, transparent 48%, var(--ribbon) 50% 72%, transparent 74%),
+    var(--glass);
   font-family: "Schibsted Grotesk Variable", system-ui, sans-serif;
   font-size: 100%;
   line-height: 1.4;
@@ -120,6 +124,172 @@ nav button {
 nav button:hover,
 nav button[aria-pressed="true"] {
   text-decoration-color: currentColor;
+}
+
+.unseen {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+#github {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+#github:hover svg {
+  transform: scale(1.12);
+}
+
+.stars::before {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.25em;
+  background: currentColor;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m8 .8 2.200 4.700 5.100.600-3.800 3.500 1 5.100L8 12.200l-4.500 2.500 1-5.100L.700 6.100l5.100-.600z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  content: "";
+}
+
+/* How the run is shown: whole, taken apart, on the beds or step by step. */
+#views {
+  position: fixed;
+  top: var(--head, 4rem);
+  right: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  padding: 0 var(--pad);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s;
+}
+
+#views.ready {
+  opacity: 1;
+}
+
+#views.ready > * {
+  pointer-events: auto;
+}
+
+#views:not(.ready),
+.riding #views {
+  visibility: hidden;
+}
+
+#views fieldset {
+  gap: clamp(1rem, 3vw, 1.7rem);
+  white-space: nowrap;
+}
+
+.far {
+  display: block;
+  width: min(17rem, 100%);
+}
+
+.far[hidden],
+.walk[hidden] {
+  display: none;
+}
+
+.far span {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.walk {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1.1rem;
+  align-items: start;
+  width: min(36rem, 100%);
+  padding: 0.7rem 1rem 0.8rem;
+  border-radius: 0.7rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.walk > div {
+  min-height: 4.3rem;
+  text-align: center;
+}
+
+.walk p {
+  font-size: 0.95rem;
+}
+
+.walk button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+}
+
+.walk button[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+.walk :focus-visible {
+  outline-color: var(--paper);
+}
+
+/* A groove with a marble in it. */
+input[type="range"] {
+  appearance: none;
+  width: 100%;
+  height: 2rem;
+  background: none;
+  cursor: grab;
+}
+
+input[type="range"]:active {
+  cursor: grabbing;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 38%, transparent);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 38%, transparent);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: calc(3px - 0.75rem);
+  border: 0;
+  border-radius: 50%;
+  background: var(--marble);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--marble);
 }
 
 main {
@@ -747,8 +917,207 @@ dialog p {
   margin-left: -0.45rem;
 }
 
-.working main {
+.working main,
+.working #views {
   right: var(--panel, 0);
+}
+
+/* The three sides of the panel. */
+.tabs {
+  display: flex;
+  gap: 1.4rem;
+  padding: 0 1.5rem 0.7rem;
+}
+
+.tabs button {
+  padding: 0.3rem 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  font-weight: 600;
+}
+
+.tabs button[aria-selected="true"] {
+  border-color: currentColor;
+}
+
+.with-dot {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.with-dot .dot {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.sliders li + li {
+  margin-top: 0.4rem;
+}
+
+.slider {
+  display: block;
+}
+
+.slider output {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.modes {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 -0.8rem;
+}
+
+.modes label {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.6rem;
+}
+
+.modes label:hover {
+  background: color-mix(in srgb, var(--paper) 9%, transparent);
+}
+
+.modes label:has(input:checked) {
+  background: color-mix(in srgb, var(--paper) 16%, transparent);
+}
+
+.modes label:has(input:focus-visible) {
+  outline: 3px solid currentColor;
+}
+
+.modes span,
+.modes input:checked + span {
+  padding: 0;
+  border: 0;
+}
+
+.modes .name {
+  font-weight: 700;
+}
+
+.modes .cost {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.settings .link {
+  justify-self: start;
+}
+
+.settings input[type="number"] {
+  width: 5.5rem;
+  padding: 0.3rem 0.5rem;
+  border: 2px solid currentColor;
+  border-radius: 0.4rem;
+  background: none;
+  text-align: right;
+}
+
+.switch {
+  align-items: center;
+  cursor: pointer;
+}
+
+/* A marble that rolls to the other side. */
+.switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 3rem;
+  height: 1.65rem;
+  border-radius: 99px;
+  background: color-mix(in srgb, currentColor 30%, transparent);
+  cursor: pointer;
+  transition: background-color 0.25s;
+}
+
+.switch input:checked {
+  background: color-mix(in srgb, currentColor 85%, transparent);
+}
+
+.switch input::before {
+  position: absolute;
+  inset: 0.15rem auto 0.15rem 0.15rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--marble);
+  content: "";
+  transition: transform 0.25s;
+}
+
+.switch input:checked::before {
+  transform: translateX(1.35rem) rotate(1turn);
+}
+
+.files .main {
+  width: 100%;
+  margin: 0.3rem 0 0.6rem;
+  padding: 0.85rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.prints {
+  margin: 1.2rem -0.6rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prints li {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+  gap: 0 0.6rem;
+  align-items: start;
+  padding: 0.7rem 0.6rem;
+  border-radius: 0.5rem;
+}
+
+.prints li:hover {
+  background: color-mix(in srgb, var(--paper) 14%, transparent);
+}
+
+.prints .number {
+  font-family: "Anybody Variable", sans-serif;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.prints .name {
+  font-weight: 700;
+}
+
+.prints .link {
+  padding: 0;
+  white-space: nowrap;
+}
+
+.warning {
+  margin-top: 0.3rem;
+  font-weight: 700;
+}
+
+.layers {
+  margin-top: 0.6rem;
+}
+
+.layers li {
+  padding: 0.25rem 0;
+  font-size: 0.95rem;
 }
 
 .working header {
@@ -821,6 +1190,21 @@ noscript {
   nav {
     gap: 0.75rem;
     font-size: 0.8125rem;
+  }
+
+  #github svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+
+  .walk {
+    gap: 0.7rem;
+    padding: 0.5rem 0.8rem 0.6rem;
+    font-size: 0.9rem;
+  }
+
+  .walk p {
+    font-size: 0.85rem;
   }
 
   .throw {
@@ -947,6 +1331,14 @@ noscript {
     padding-top: 0;
   }
 
+  #views {
+    right: 22rem;
+  }
+
+  .working #views {
+    right: max(22rem, var(--panel, 0));
+  }
+
   main::before {
     inset: -3.4rem 0 0 -4rem;
     background: linear-gradient(to right, transparent, var(--ground) 5rem);
@@ -1015,6 +1407,9 @@ noscript {
   body,
   #word,
   #drop,
+  #views,
+  .switch input,
+  .switch input::before,
   .play {
     transition: none;
   }

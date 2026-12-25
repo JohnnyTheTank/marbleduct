@@ -1,5 +1,7 @@
 /** What people choose about colours and parts, and how it travels in the address. */
+
 import { type Filament, filament, isFilament } from '../core/filaments.ts';
+import { LIMITS, MAKING, type Making, MODES } from '../core/make.ts';
 import { MAX_COLOURS, type Overrides, SCHEMES, type Scheme, SLOTS } from '../core/paint.ts';
 import type { Palette } from './palettes.ts';
 
@@ -10,9 +12,16 @@ export interface Look {
   spools: readonly string[] | null;
   scheme: Scheme;
   overrides: Overrides;
+  making: Making;
 }
 
-export const PLAIN: Look = { count: 3, spools: null, scheme: 'kind', overrides: {} };
+export const PLAIN: Look = {
+  count: 3,
+  spools: null,
+  scheme: 'kind',
+  overrides: {},
+  making: MAKING,
+};
 
 export function spoolsOf(look: Look, palette: Palette): Filament[] {
   const codes = look.spools ?? palette.filaments.split(' ');
@@ -24,6 +33,39 @@ const whole = (text: string | null, lo: number, hi: number): number | null => {
   const n = Number(text);
   return text !== null && Number.isInteger(n) && n >= lo && n <= hi ? n : null;
 };
+
+const between = (text: string | null, [lo, hi]: readonly [number, number], otherwise: number) => {
+  const n = Number(text);
+  return text && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : otherwise;
+};
+
+/** How it is printed, in letters of its own: p, a, h, b, k, g, e and x. */
+function readMaking(hash: URLSearchParams): Making {
+  const heights = (hash.get('h') ?? '').split('-').map(Number);
+  const some = heights.length < MAX_COLOURS && heights.every((z) => z > 0 && z < 400);
+  return {
+    mode: MODES.find((m) => m === hash.get('p')) ?? MAKING.mode,
+    ams: hash.get('a') === '1',
+    stripes: some ? heights : null,
+    bed: Math.round(between(hash.get('b'), LIMITS.bed, MAKING.bed)),
+    small: hash.get('k') === '1',
+    base: hash.get('g') === '1',
+    edge: between(hash.get('e'), LIMITS.edge, MAKING.edge),
+    gap: between(hash.get('x'), LIMITS.gap, MAKING.gap),
+  };
+}
+
+function writeMaking(making: Making, hash: URLSearchParams): void {
+  const { mode, ams, stripes, bed, small, base, edge, gap } = making;
+  if (mode !== MAKING.mode) hash.set('p', mode);
+  if (ams) hash.set('a', '1');
+  if (stripes && mode === 'stripes') hash.set('h', stripes.join('-'));
+  if (bed !== MAKING.bed) hash.set('b', String(bed));
+  if (small) hash.set('k', '1');
+  if (base) hash.set('g', '1');
+  if (edge !== MAKING.edge) hash.set('e', String(edge));
+  if (gap !== MAKING.gap) hash.set('x', String(gap));
+}
 
 export function readLook(hash: URLSearchParams): Look {
   const spools = (hash.get('c') ?? '').split('.').filter(isFilament);
@@ -41,6 +83,7 @@ export function readLook(hash: URLSearchParams): Look {
     spools: spools.length ? fill(spools.slice(0, MAX_COLOURS)) : null,
     scheme,
     overrides,
+    making: readMaking(hash),
   };
 }
 
@@ -54,4 +97,5 @@ export function writeLook(look: Look, hash: URLSearchParams): void {
   if (look.scheme !== PLAIN.scheme) hash.set('f', look.scheme);
   const pairs = Object.entries(look.overrides).map(([slot, colour]) => `${slot}-${colour}`);
   if (pairs.length > 0) hash.set('o', pairs.join('.'));
+  writeMaking(look.making, hash);
 }

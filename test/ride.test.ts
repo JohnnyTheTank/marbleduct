@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Crowd } from '../src/core/crowd.ts';
 import { generate } from '../src/core/generate.ts';
+import { standing } from '../src/core/make.ts';
 import { bakeSky } from '../src/web/bake.ts';
 import { type Pose, RIDE_LEAD, Ride, type Surroundings } from '../src/web/ride.ts';
 
@@ -76,11 +77,12 @@ describe('the ride on a run with a funnel', () => {
   let arrival = 0;
 
   beforeAll(async () => {
-    const { plan, solid, parts } = await generate('Domino', { size: 'm' });
+    const { plan, solid, bodies, maker } = await generate('Domino', { size: 'm' });
+    maker.free();
     expect(plan.pieces.some((p) => p.funnel)).toBe(true);
     const { start, finish, track } = plan;
     const forks = plan.pieces.flatMap((p) => p.fork ?? []);
-    const crowd = new Crowd(parts.run, { marble: track.ball * 2, start, finish, forks });
+    const crowd = new Crowd(standing(bodies), { marble: track.ball * 2, start, finish, forks });
     const m = crowd.drop(2, 0);
     while (m.done < 0.8 && states.length < 3000) {
       crowd.advance(5);

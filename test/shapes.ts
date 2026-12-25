@@ -1,4 +1,7 @@
 import type { MeshData } from '../src/core/geometry.ts';
+import { join as joinAll } from '../src/core/make.ts';
+
+export const join = (...meshes: MeshData[]): MeshData => joinAll(meshes);
 
 /** An axis-aligned box as a mesh. */
 export function box(
@@ -24,17 +27,6 @@ export function box(
     positions,
     indices: new Uint32Array(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d])),
   };
-}
-
-export function join(...meshes: MeshData[]): MeshData {
-  const positions: number[] = [];
-  const indices: number[] = [];
-  for (const m of meshes) {
-    const first = positions.length / 3;
-    positions.push(...m.positions);
-    for (const i of m.indices) indices.push(i + first);
-  }
-  return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
 }
 
 /** Edges that do not have exactly one partner running the other way. */

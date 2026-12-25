@@ -4,7 +4,7 @@
  * write into, so a frame costs the same with one marble or with a hundred.
  */
 
-import { SLOTS } from '../core/paint.ts';
+import { FLIPPER, MAX_COLOURS, SLOTS } from '../core/paint.ts';
 
 const LIGHT = /* glsl */ `
 uniform sampler3D sky;
@@ -49,17 +49,27 @@ uniform vec3 tints[${SLOTS}];
 in vec4 facing;
 out vec3 vWorld;
 out vec3 vNormal;
+/** The same in the run when it is put together: that is where the light was baked. */
+out vec3 vHome;
+out vec3 vHomeNormal;
+/** One bit for every slot that stands out, 0 for none. */
 uniform int lit;
 flat out vec3 vTint;
 /** 2 stands out, 0 steps back, 1 is as always. */
 flat out float vLit;
+/** Whether stripes go through it. */
+flat out float vStriped;
 void main() {
   vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
   vNormal = mat3(modelMatrix) * facing.xyz;
+  vHome = position;
+  vHomeNormal = facing.xyz;
   // Normalized bytes: 127 is 1.
   int slot = int(facing.w * 127.0 + 0.5);
   vTint = tints[slot];
-  vLit = lit < 0 ? 1.0 : lit == slot ? 2.0 : 0.0;
+  vLit = lit == 0 ? 1.0 : ((lit >> slot) & 1) == 1 ? 2.0 : 0.0;
+  // The flipper is printed lying down and never gets higher than the first stripe.
+  vStriped = slot == ${FLIPPER} ? 0.0 : 1.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
@@ -67,33 +77,49 @@ void main() {
 export const runFragment = /* glsl */ `
 ${LIGHT}
 uniform float layerHeight;
+/** 0 for a run that stands there in one piece, 1 for parts that lie around. */
+uniform float apart;
+/** Colours that change with the height: how many changes, where, and to what. */
+uniform int stripes;
+uniform float stripeFrom[${MAX_COLOURS}];
+uniform vec3 stripeTint[${MAX_COLOURS}];
 #ifdef GROW
 uniform float growTo;
 #endif
 in vec3 vWorld;
 in vec3 vNormal;
+in vec3 vHome;
+in vec3 vHomeNormal;
 flat in vec3 vTint;
 flat in float vLit;
+flat in float vStriped;
 out vec4 outColor;
 
 void main() {
   #ifdef GROW
   if (vWorld.z > growTo) discard;
   #endif
-  vec3 baseColor = mix(mix(vTint, groundColor, 0.55), vTint, min(vLit, 1.0));
+  vec3 tint = vTint;
+  if (stripes > 0 && vStriped > 0.5) {
+    float soft = fwidth(vHome.z) * 0.5 + 0.001;
+    for (int i = 0; i < stripes; i++)
+      tint = mix(tint, stripeTint[i], smoothstep(-soft, soft, vHome.z - stripeFrom[i]));
+  }
+  vec3 baseColor = mix(mix(tint, groundColor, 0.62), tint, min(vLit, 1.0));
   vec3 toEye = normalize(cameraPosition - vWorld);
   vec3 n = normalize(vNormal);
 
   // Printed layers: rounded ridges on walls, contour steps on shallow slopes. Faded out where they
   // get finer than the pixels, so nothing flickers in the distance.
-  float phase = vWorld.z / layerHeight;
+  float phase = vHome.z / layerHeight;
   float fine = 1.0 - smoothstep(0.22, 0.55, fwidth(phase));
   float ridge = fract(phase) - 0.5;
   float steep = sqrt(max(0.0, 1.0 - n.z * n.z));
   vec3 bumped = normalize(n + vec3(0.0, 0.0, 1.0) * ridge * 0.75 * steep * fine);
   float groove = 1.0 - fine * steep * 0.22 * smoothstep(0.3, 0.5, abs(ridge));
 
-  float open = skyAt(vWorld + n * 2.2);
+  // Away from its place, a part keeps the shade of its own corners and loses that of the others.
+  float open = mix(skyAt(vHome + normalize(vHomeNormal) * 2.2), 1.0, apart * 0.6);
   open = open * open * (1.6 - 0.6 * open);
   float ball = 1.0 - 0.85 * ballsAt(vWorld + n * 1.5);
   float facing = dot(bumped, sunDir);
@@ -198,20 +224,21 @@ void main() {
 export const groundVertex = /* glsl */ `
 out vec3 vWorld;
 void main() {
-  vWorld = position;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+  vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
 
 export const groundFragment = /* glsl */ `
 ${LIGHT}
 uniform float strength;
+uniform float apart;
 in vec3 vWorld;
 out vec4 outColor;
 
 void main() {
   vec3 p = vWorld + vec3(0.0, 0.0, 1.5);
-  float open = skyAt(p);
+  float open = mix(skyAt(p), 1.0, apart);
   float sun = sunAt(p) * (1.0 - 0.85 * ballsAt(p));
   float light = 0.45 * (0.25 + 0.75 * open) + 0.55 * sun;
   float dark = clamp(1.0 - light, 0.0, 1.0) * 0.62 * strength;

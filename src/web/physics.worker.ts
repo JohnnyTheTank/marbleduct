@@ -9,6 +9,8 @@ const MAX_MARBLES = 140;
 const FADE = 0.35;
 
 let crowd: Crowd | null = null;
+/** The same run, made of other parts. It takes over once the last marble is gone. */
+let next: Crowd | null = null;
 let generation = 0;
 /** Moments on the page's clock: simulated so far, shown right now, wanted. */
 let clock = 0;
@@ -33,10 +35,9 @@ self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
         });
         break;
       }
-      crowd?.free();
-      crowd = new Crowd(data.mesh, data.run);
-      begin();
-      open = [];
+      next?.free();
+      next = new Crowd(data.mesh, data.run);
+      if (!data.soft || !crowd) takeOver();
       break;
     case 'drop':
       if (!crowd) break;
@@ -48,6 +49,7 @@ self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
       }
       break;
     case 'clear':
+      takeOver();
       crowd?.clear();
       begin();
       break;
@@ -57,6 +59,15 @@ self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
       break;
   }
 };
+
+function takeOver(): void {
+  if (!next) return;
+  crowd?.free();
+  crowd = next;
+  next = null;
+  open = [];
+  begin();
+}
 
 /** What was simulated ahead no longer counts: the next state is for the moment that is shown. */
 function begin(): void {
@@ -133,6 +144,13 @@ function advance(crowd: Crowd): PhysicsFrame {
 function work(): void {
   due = false;
   if (!crowd) return;
+  const { marbles, waiting, urgent } = crowd;
+  if (next && marbles.length + waiting + urgent === 0) {
+    const moment = clock;
+    takeOver();
+    generation--;
+    clock = moment;
+  }
   // Nobody will see what is over: on a slow device the marbles take their time instead.
   clock = Math.max(clock, now);
   const frames: PhysicsFrame[] = [];

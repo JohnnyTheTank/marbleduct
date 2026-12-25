@@ -1,8 +1,40 @@
 import { parentPort } from 'node:worker_threads';
 import { generate, type Stage } from '../src/core/generate.ts';
+import { MAKING, type Mode } from '../src/core/make.ts';
+import { paint } from '../src/core/paint.ts';
 import type { SizeId } from '../src/core/params.ts';
+import { printsOf } from '../src/core/prints.ts';
 
-parentPort?.on('message', async ({ seed, size }: { seed: string; size: SizeId }) => {
+const HEXES = [
+  '#ffffff',
+  '#ff6a13',
+  '#0a2989',
+  '#00ae42',
+  '#f4ee2a',
+  '#c12e1f',
+  '#5e43b7',
+  '#000000',
+];
+
+interface Job {
+  seed: string;
+  size: SizeId;
+  mode: Mode;
+  colours: number;
+  base: boolean;
+  bed: number;
+}
+
+parentPort?.on('message', async ({ seed, size, mode, colours, base, bed }: Job) => {
+  const making = { ...MAKING, mode, base, bed };
+  const hexes = HEXES.slice(0, colours);
+  const share = (zones: { kind: Parameters<typeof paint>[0][number] }[]) =>
+    paint(
+      zones.map((z) => z.kind),
+      hexes,
+      'kind',
+      seed,
+    );
   const t0 = performance.now();
   const rejections: string[] = [];
   let repairs = 0;
@@ -10,6 +42,8 @@ parentPort?.on('message', async ({ seed, size }: { seed: string; size: SizeId })
   try {
     const run = await generate(seed, {
       size,
+      making,
+      colours: share,
       onStage: (s: Stage) => {
         if (s.id === 'checked') {
           repairs += s.repairs;
@@ -22,13 +56,19 @@ parentPort?.on('message', async ({ seed, size }: { seed: string; size: SizeId })
       },
     });
     const d = run.solid;
+    const ms = performance.now() - t0;
+    const prints = printsOf(run.bodies, share(run.zones), making, colours);
+    run.maker.free();
     parentPort?.postMessage({
       seed,
       size,
       ok: true,
       rejections,
       repairs,
-      ms: performance.now() - t0,
+      ms,
+      parts: run.bodies.length,
+      prints: prints.length,
+      large: prints.filter((p) => !p.fits).length,
       length: run.plan.length,
       time: run.report.trials[0].result.time,
       top: Math.max(...run.report.trials.map((t) => t.result.topSpeed)),

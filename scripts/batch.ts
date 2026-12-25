@@ -1,6 +1,7 @@
 /**
  * Generates many runs in parallel and reports how often the first plan holds up.
- * npx tsx scripts/batch.ts <count> [sizes] [--from=0] [--json=file] [-v]
+ * npx tsx scripts/batch.ts <count> [sizes] [--from=0] [--mode=parts|stripes|mixed] [--colours=3]
+ *   [--base] [--bed=256] [--workers=8] [--json=file] [-v]
  */
 import { writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -12,8 +13,14 @@ const plain = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 const count = Number(plain[0] ?? 40);
 const sizes = (plain[1] ?? 's,m,l').split(',');
 const from = Number(flag('from') ?? 0);
+const options = {
+  mode: flag('mode') ?? 'parts',
+  colours: Number(flag('colours') ?? 3),
+  base: process.argv.includes('--base'),
+  bed: Number(flag('bed') ?? 256),
+};
 const jobs = Array.from({ length: count }, (_, i) =>
-  sizes.map((size) => ({ seed: `seed ${from + i}`, size })),
+  sizes.map((size) => ({ seed: `seed ${from + i}`, size, ...options })),
 ).flat();
 const total = jobs.length;
 const workers = Number(process.argv.find((a) => a.startsWith('--workers='))?.slice(10) ?? 8);
@@ -73,6 +80,12 @@ for (const size of sizes) {
     max(ok.map((r) => r.bodies)),
     'tri',
     max(ok.map((r) => r.triangles)),
+    'parts',
+    mean(ok.map((r) => r.parts)).toFixed(1),
+    'prints',
+    mean(ok.map((r) => r.prints)).toFixed(1),
+    'too large',
+    ok.filter((r) => r.large > 0).length,
     'ms',
     mean(rs.map((r) => r.ms)).toFixed(0),
   );

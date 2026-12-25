@@ -6,7 +6,7 @@
  * below the top of its channel, down to the bed, unless a zone before it has it already. Nothing of a
  * zone is ever below something of an earlier one, which makes each part a stack of its own.
  */
-import { dist, lerp } from './dmath.ts';
+import { dist, lerp, square } from './dmath.ts';
 import { Arena, FOOT_HALF, fromMesh, type MeshData, sweep, toMesh, type V2 } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import { FINISH_WALL, funnelSurface, NAMEPLATE_DEPTH } from './planner.ts';
@@ -21,8 +21,8 @@ export interface Zone {
   to: number;
   /** Centre lines without a jump in them, those of a second lane included. */
   lines: Sample[][];
-  funnel?: FunnelInfo;
-  fork?: SwitchInfo;
+  funnels: FunnelInfo[];
+  forks: SwitchInfo[];
 }
 
 interface Feature {
@@ -39,8 +39,8 @@ const SHORT = 70;
 /** So much track before the first feature stands on its own. */
 const LONG_START = 110;
 const SLACK = 0.25;
-/** Room on the bed that two joined ends need on both sides of a seam. */
-const JOINT_ROOM = 9;
+/** Room on the bed that two joined ends need around the middle of a seam. */
+const JOINT_ROOM = 15;
 
 /** The zones of a run in the order in which their parts are put together, the finish first. */
 export function zonesOf(plan: Plan): Zone[] {
@@ -57,6 +57,10 @@ export function zonesOf(plan: Plan): Zone[] {
   }
   const end = plan.length;
   const seams = seamSpots(plan);
+  /** How far a seam keeps from the feature below it. The guides need a wall on both sides to stand on,
+   * and the last bit before a funnel is open to the bowl. */
+  const ahead = ({ funnel: f }: Feature) =>
+    f ? 9 + Math.sqrt(square(f.r) - square(Math.max(0, f.r - 2 * plan.track.ro))) : 11;
   const cutIn = (lo: number, hi: number, wish: number) => bestSeam(seams, lo, hi, wish);
 
   // Cuts from the start to the finish, each with the kind of the stretch before it.
@@ -66,7 +70,7 @@ export function zonesOf(plan: Plan): Zone[] {
     const cut = end > 2 * SHORT ? cutIn(end * 0.4, end - 30, end - 45) : null;
     if (cut) stretches.push({ kind: 'track', to: cut });
   } else if (first.from > LONG_START) {
-    const cut = cutIn(first.from * 0.6, first.from, first.from - 4);
+    const cut = cutIn(first.from * 0.5, first.from - ahead(first), first.from - ahead(first));
     if (cut) stretches.push({ kind: 'track', to: cut });
   }
   features.forEach((f, i) => {
@@ -82,13 +86,15 @@ export function zonesOf(plan: Plan): Zone[] {
       if (other) stretches.push({ kind: 'track', to: other });
       return;
     }
+    const before = until - ahead(next);
     if (gap < SHORT) {
-      const cut = cutIn(f.to, until, (f.to + until) / 2);
-      stretches.push({ kind: f.kind, to: cut ?? (f.to + until) / 2, feature: f });
+      const wish = Math.max(f.to, Math.min((f.to + until) / 2, before));
+      const cut = cutIn(f.to, Math.max(f.to, before), wish);
+      stretches.push({ kind: f.kind, to: cut ?? wish, feature: f });
       return;
     }
     const a = cutIn(f.to, f.to + gap * 0.35, f.to + 4) ?? f.to + 4;
-    const b = cutIn(until - gap * 0.35, until, until - 4) ?? until - 4;
+    const b = cutIn(Math.min(until - gap * 0.4, before), before, before) ?? before;
     stretches.push({ kind: f.kind, to: a, feature: f }, { kind: 'track', to: b });
   });
   const lastFeature = features[features.length - 1];
@@ -99,16 +105,36 @@ export function zonesOf(plan: Plan): Zone[] {
   const zones = stretches.map(({ kind, to, feature }): Zone => {
     const lines = linesBetween(plan, from, to);
     if (feature?.lane) lines.push(feature.lane);
-    const zone: Zone = { kind, from, to, lines, funnel: feature?.funnel, fork: feature?.fork };
+    const zone: Zone = {
+      kind,
+      from,
+      to,
+      lines,
+      funnels: feature?.funnel ? [feature.funnel] : [],
+      forks: feature?.fork ? [feature.fork] : [],
+    };
     from = to;
     return zone;
   });
   return zones.reverse();
 }
 
+/** Two neighbours as one zone. It is named after the one that is more than a plain track. */
+export function joinZones(low: Zone, high: Zone): Zone {
+  const plain = low.kind === 'track' || (low.kind === 'finish' && high.kind !== 'track');
+  return {
+    kind: plain ? high.kind : low.kind,
+    from: high.from,
+    to: low.to,
+    lines: [...low.lines, ...high.lines],
+    funnels: [...low.funnels, ...high.funnels],
+    forks: [...low.forks, ...high.forks],
+  };
+}
+
 interface Spot {
   s: number;
-  /** Free ground between the wall here and the nearest track below. */
+  /** Free ground around the wall here, up to the nearest thing that is not this track. */
   room: number;
 }
 
@@ -121,8 +147,18 @@ function seamSpots(plan: Plan): Spot[] {
     if (!['straight', 'curve', 'wave', 'finish'].includes(p.kind)) continue;
     for (const a of p.chunks.flat()) {
       let room = 60;
-      for (const q of all)
-        if (a.z - q.z > t.clear * 0.6) room = Math.min(room, dist(a.x, a.y, q.x, q.y) - t.ro);
+      for (const q of all) {
+        // What comes right before and after is the track itself.
+        if (Math.abs(a.s - q.s) < 34 && Math.abs(a.z - q.z) < t.clear * 0.5) continue;
+        const taken = a.z > q.z ? t.ro : FOOT_HALF;
+        room = Math.min(room, dist(a.x, a.y, q.x, q.y) - taken);
+      }
+      for (const { funnel: f, fork } of plan.pieces) {
+        if (f) room = Math.min(room, dist(a.x, a.y, f.cx, f.cy) - t.pillar - 3);
+        if (fork) room = Math.min(room, dist(a.x, a.y, fork.x, fork.y) - t.pillar - 3);
+      }
+      const { start } = plan;
+      room = Math.min(room, dist(a.x, a.y, start.x, start.y) - 6);
       out.push({ s: a.s, room });
     }
   }
@@ -133,7 +169,7 @@ function seamSpots(plan: Plan): Spot[] {
 function bestSeam(spots: Spot[], lo: number, hi: number, wish: number): number | null {
   const near = spots.filter((p) => p.s >= lo - 0.01 && p.s <= hi + 0.01);
   if (near.length === 0) return null;
-  const good = near.filter((p) => p.room > FOOT_HALF + JOINT_ROOM);
+  const good = near.filter((p) => p.room > JOINT_ROOM);
   if (good.length > 0)
     return good.reduce((a, b) => (Math.abs(b.s - wish) < Math.abs(a.s - wish) ? b : a)).s;
   return near.reduce((a, b) => (b.room > a.room ? b : a)).s;
@@ -158,7 +194,7 @@ function linesBetween(plan: Plan, from: number, to: number): Sample[][] {
   return out;
 }
 
-function between(a: Sample, b: Sample, s: number): Sample {
+export function between(a: Sample, b: Sample, s: number): Sample {
   const f = (s - a.s) / (b.s - a.s);
   const mix = (key: keyof Sample) => lerp(a[key], b[key], f);
   return {
@@ -186,16 +222,32 @@ function bends(line: Sample[]): Sample[][] {
   return out;
 }
 
+/** Adds a point to both ends of a line, `d` further on. */
+function stretch(line: Sample[], d: number): Sample[] {
+  if (d <= 0) return line;
+  const on = (a: Sample, b: Sample): Sample => {
+    const f = d / Math.max(1e-6, dist(a.x, a.y, b.x, b.y));
+    return { ...b, x: b.x + (b.x - a.x) * f, y: b.y + (b.y - a.y) * f, z: b.z + (b.z - a.z) * f };
+  };
+  return [on(line[1], line[0]), ...line, on(line[line.length - 2], line[line.length - 1])];
+}
+
 /**
  * All that belongs to a zone if nobody had it before: its channel and everything below. With a `gap`
  * it is what the zones above have to keep clear of, under a gable, so that they print over it.
  */
-function claim(k: ManifoldToplevel, arena: Arena, zone: Zone, plan: Plan, gap: number): Manifold {
+export function claim(
+  k: ManifoldToplevel,
+  arena: Arena,
+  zone: Zone,
+  plan: Plan,
+  gap: number,
+): Manifold[] {
   const { track: t } = plan;
   const solids: Manifold[] = [];
   const add = (m: Manifold) => solids.push(arena.keep(m));
   // Round things are built with many corners, so a little more than their size is claimed.
-  const half = t.ro + (gap || SLACK);
+  const half = t.ro + SLACK + gap;
   // As much height as the channel above can spare. The rest is a short bridge.
   const ceiling = t.clear - t.rc - 1.2;
   const profile = (p: Sample): V2[] => {
@@ -217,17 +269,18 @@ function claim(k: ManifoldToplevel, arena: Arena, zone: Zone, plan: Plan, gap: n
       [-half, eaves],
     ];
   };
-  for (const line of zone.lines) for (const bend of bends(line)) add(sweep(k, bend, profile));
+  for (const line of zone.lines)
+    for (const bend of bends(stretch(line, gap))) add(sweep(k, bend, profile));
   const disc = (x: number, y: number, r: number, top: number) => {
-    const wide = r + (gap || SLACK);
+    const wide = r + SLACK + gap;
     const flat = k.Manifold.cylinder(top + gap + 1, wide, wide, 96);
     add(flat.translate(x, y, -1));
     flat.delete();
   };
-  const { funnel: f, fork } = zone;
-  if (f) disc(f.cx, f.cy, f.r + 1.8, f.z + funnelSurface(f.r, f.hole) + 11.5);
-  if (fork) disc(fork.x, fork.y, 9, fork.z + t.rc * 0.7);
-  if (zone.kind === 'finish') {
+  for (const f of zone.funnels)
+    disc(f.cx, f.cy, f.r + 1.8, f.z + funnelSurface(f.r, f.hole) + 11.5);
+  for (const fork of zone.forks) disc(fork.x, fork.y, 9, fork.z + t.rc * 0.7);
+  if (zone.to > plan.length - 1) {
     const { x, y, r } = plan.finish;
     disc(x, y, r + 2, FINISH_WALL);
     const edge = plan.size.footprint / 2;
@@ -240,7 +293,7 @@ function claim(k: ManifoldToplevel, arena: Arena, zone: Zone, plan: Plan, gap: n
     box(-edge - 2, edge + 2, -edge + NAMEPLATE_DEPTH + 0.7);
     box(x - r * 0.62 - 0.1, x + r * 0.62 + 0.1, y);
   }
-  return arena.keep(k.Manifold.union(solids));
+  return solids;
 }
 
 /** Shares a run out to its zones. Together, the meshes are the run again, without a gap. */
@@ -258,7 +311,7 @@ export function shareOut(
       out.push(toMesh(rest));
       return;
     }
-    const [mine, others] = rest.split(claim(k, arena, zone, plan, 0));
+    const [mine, others] = rest.split(arena.keep(k.Manifold.union(claim(k, arena, zone, plan, 0))));
     out.push(toMesh(arena.keep(mine)));
     rest = arena.keep(others);
   });

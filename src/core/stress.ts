@@ -48,26 +48,49 @@ export interface StressOptions {
   /** End the test with the first failure. */
   failFast?: boolean;
   onTrial?: (id: TrialId, result: RunResult) => Promise<void> | void;
+  /** Who rolls the marbles. Without it, one trial follows the other right here. */
+  roll?: (mesh: MeshData, plan: Plan, index: number) => Promise<RunResult>;
+  /** Trials that may be under way at the same time. */
+  abreast?: number;
 }
 
-/** Runs the trials in order. */
+/** Rolls the marbles of one trial. */
+export function runTrial(mesh: MeshData, plan: Plan, index: number): RunResult {
+  // Every other trial finds the switch set to the other lane.
+  const side = index % 2 ? -1 : 1;
+  return rollMarble(mesh, plan, { side, ...TRIALS[index].options(plan) });
+}
+
+/** Runs the trials. The report holds them in their order, whichever ended first. */
 export async function stressTest(
   mesh: MeshData,
   plan: Plan,
   options: StressOptions = {},
 ): Promise<StressReport> {
-  const trials: StressReport['trials'] = [];
-  let passed = true;
-  for (const trial of TRIALS) {
-    // Every other trial finds the switch set to the other lane.
-    const side = trials.length % 2 ? -1 : 1;
-    const result = rollMarble(mesh, plan, { side, ...trial.options(plan) });
-    trials.push({ id: trial.id, result });
-    await options.onTrial?.(trial.id, result);
-    if (result.outcome !== 'finished') {
-      passed = false;
-      if (options.failFast) break;
+  const { failFast, onTrial, abreast = 1 } = options;
+  const roll = options.roll ?? (async (...job) => runTrial(...job));
+  const results: (RunResult | undefined)[] = TRIALS.map(() => undefined);
+  let next = 0;
+  let over = false;
+  const lane = async () => {
+    while (!over && next < TRIALS.length) {
+      const index = next++;
+      try {
+        const result = await roll(mesh, plan, index);
+        if (over) return;
+        results[index] = result;
+        if (failFast && result.outcome !== 'finished') over = true;
+        await onTrial?.(TRIALS[index].id, result);
+      } catch (error) {
+        over = true;
+        throw error;
+      }
     }
-  }
-  return { passed, trials };
+  };
+  await Promise.all(Array.from({ length: abreast }, lane));
+  const trials = TRIALS.flatMap(({ id }, i) => {
+    const result = results[i];
+    return result ? [{ id, result }] : [];
+  });
+  return { passed: trials.every((t) => t.result.outcome === 'finished'), trials };
 }

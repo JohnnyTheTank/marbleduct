@@ -1,169 +1,296 @@
 import kernelUrl from 'manifold-3d/manifold.wasm?url';
-import { estimatePrint } from '../core/estimate.ts';
-import { exportParts, to3mf } from '../core/export.ts';
-import { generate, type MarbleRun, NoRunError } from '../core/generate.ts';
+import { filament } from '../core/filaments.ts';
+import { bundle, type Order, printFile, printName } from '../core/files.ts';
+import { CancelledError, generate, type MarbleRun, NoRunError } from '../core/generate.ts';
 import type { MeshData } from '../core/geometry.ts';
+import { titlesOf } from '../core/guide.ts';
 import { loadKernel } from '../core/kernel.ts';
-import { fileName } from '../core/names.ts';
-import { FLIPPER, LETTERS } from '../core/paint.ts';
+import { type Body, placeOf, standing } from '../core/make.ts';
+import { FLIPPER, LETTERS, paint } from '../core/paint.ts';
+import { moved } from '../core/pose.ts';
+import { costsOf, type Print, printsOf } from '../core/prints.ts';
+import { normalizeSeed } from '../core/rng.ts';
 import { missingLetters } from '../core/sign.ts';
-import { shareOut, zonesOf } from '../core/split.ts';
-import { testPiece, testPieceInfo } from '../core/testpiece.ts';
+import { shareOut, type Zone } from '../core/split.ts';
+import { stressTest } from '../core/stress.ts';
+import { testPieceFile } from '../core/testpiece.ts';
+import type { Plan } from '../core/types.ts';
 import { bakeSky, shade } from './bake.ts';
+import { handsHere, team } from './crew.ts';
+import type { Piece } from './pieces.ts';
 import type {
   ExportRequest,
   GenerateRequest,
   GeneratorMessage,
   GeneratorRequest,
+  MakeRequest,
+  RunSummary,
   TestPieceRequest,
+  Wish,
 } from './protocol.ts';
+import type { BodyInfo } from './views.ts';
 
 const send = (message: GeneratorMessage, transfer: Transferable[] = []) =>
   (self as unknown as Worker).postMessage(message, transfer);
 
-let queue: GenerateRequest | null = null;
+const hands = handsHere();
+/** One hand is no better than doing it here. */
+const crew = hands > 1 ? team(hands) : undefined;
+
+/** The newest request; whatever came before it is given up. */
+let queue: GenerateRequest | MakeRequest | null = null;
 let busy = false;
 
-let latest: { request: GenerateRequest; run: MarbleRun } | null = null;
+interface Latest {
+  request: GenerateRequest;
+  run: MarbleRun;
+  /** The last wish that was fulfilled. */
+  turn: number;
+  wish: Wish;
+  colours: number[];
+  bodies: Body[];
+  prints: Print[];
+  /** What marbles have rolled through already. */
+  proven: Body[][];
+}
+let latest: Latest | null = null;
 
 self.onmessage = ({ data }: MessageEvent<GeneratorRequest>) => {
-  if (data.type === 'export') {
-    exportFile(data);
-    return;
-  }
-  if (data.type === 'testpiece') {
-    exportTestPiece(data).catch((error) => {
+  if (data.type === 'export' || data.type === 'testpiece') {
+    const work = data.type === 'export' ? exportFiles(data) : exportTestPiece(data);
+    work.catch((error) => {
       send({ type: 'failed', id: data.id, broken: true, message: String(error) });
     });
     return;
   }
-  queue = data;
+  // A run whose bodies are still to be made takes the new wish along.
+  const open = queue?.type === 'generate' ? queue : drawing;
+  if (data.type === 'make' && open) Object.assign(open, { wish: data.wish, turn: data.turn });
+  else queue = data;
   if (!busy) void work();
 };
 
-function exportFile({ id, colors, thumbnail }: ExportRequest): void {
-  if (latest?.request.id !== id) return;
+async function exportFiles(request: ExportRequest): Promise<void> {
+  const { id, turn, print, tongue, thumbnail, picture } = request;
+  if (latest?.request.id !== id || latest.turn !== turn) return;
+  const { run, wish, bodies, colours, prints } = latest;
   const { word, size, marble } = latest.request;
-  const data = to3mf(
-    exportParts(word, latest.run.parts, colors),
-    {
-      title: `Marbleduct: ${word}`,
-      description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
-    },
-    thumbnail,
-  );
-  const name = `${fileName(word, size, marble)}.3mf`;
-  send({ type: 'file', id, what: 'run', name, data }, [data.buffer]);
+  const spools = wish.spools.map(filament);
+  const order: Order = {
+    word,
+    size,
+    marble,
+    bodies,
+    colours,
+    making: wish.making,
+    hexes: spools.map((s) => s.hex),
+    names: spools.map((s) => s.en),
+    titles: titlesOf(bodies, run.zones, tongue),
+    thumbnail: thumbnail.length > 0 ? thumbnail : undefined,
+  };
+  const kernel = await loadKernel(kernelUrl);
+  const file = (name: string, data: Uint8Array) =>
+    send({ type: 'file', id, what: 'run', name, data }, [data.buffer]);
+  if (print === null) {
+    const name = printName({ ...order, names: [] }, [{ ...prints[0], kind: 'whole' }], 0);
+    file(`${name}.zip`, bundle(kernel, { order, prints, spools, tongue, picture }));
+  } else file(`${printName(order, prints, print)}.3mf`, printFile(kernel, order, prints[print]));
 }
 
-async function exportTestPiece({ id, marble, color }: TestPieceRequest): Promise<void> {
-  const { parts } = await testPiece(marble, kernelUrl);
-  const { word, name, ...info } = testPieceInfo(marble);
-  const data = to3mf(exportParts(word, parts, [color, color]), info);
+async function exportTestPiece({ id, marble, making, color }: TestPieceRequest): Promise<void> {
+  const { name, data } = await testPieceFile(marble, making, color, kernelUrl);
   send({ type: 'file', id, what: 'testpiece', name: `${name}.3mf`, data }, [data.buffer]);
 }
+
+const buffersOf = (pieces: Piece[]) =>
+  pieces.flatMap(({ mesh }) => [mesh.positions.buffer, mesh.normals.buffer]);
+
+const coloursOf = ({ spools, scheme, overrides }: Wish, zones: readonly Zone[], word: string) =>
+  paint(
+    zones.map((z) => z.kind),
+    spools.map((s) => filament(s).hex),
+    scheme,
+    normalizeSeed(word),
+    overrides,
+  );
+
+/** Bodies that were on their way to the page before need not be painted for the light again. */
+const shaded = new WeakMap<Body, Piece>();
+
+function sendBodies(id: number, turn: number, bodies: Body[]): void {
+  const pieces = bodies.map((body): Piece => {
+    const known = shaded.get(body) ?? {
+      kind: body.kind,
+      mesh: shade(body.shares.map(({ slot, mesh }) => [mesh, slot] as const)),
+    };
+    shaded.set(body, known);
+    return known;
+  });
+  const info = bodies.map(({ kind, zones, down, shares, mesh }): BodyInfo => {
+    const [min, max] = boxOf(mesh);
+    return { kind, zones, down, slots: shares.map((s) => s.slot), min, max };
+  });
+  // Copied and not handed over, because they may be asked for again.
+  send({ type: 'made', id, turn, bodies: info, pieces, mesh: standing(bodies) });
+}
+
+function boxOf({ positions: p }: MeshData) {
+  const min: [number, number, number] = [1e9, 1e9, 1e9];
+  const max: [number, number, number] = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < p.length; i++) {
+    min[i % 3] = Math.min(min[i % 3], p[i]);
+    max[i % 3] = Math.max(max[i % 3], p[i]);
+  }
+  return [min, max] as const;
+}
+
+/** Messages only get in between two stages. */
+const listen = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The run that is being planned, until its bodies are made. */
+let drawing: GenerateRequest | null = null;
 
 async function work(): Promise<void> {
   busy = true;
   while (queue) {
-    const request: GenerateRequest = queue;
-    const { id, word, size, marble } = request;
+    const request: GenerateRequest | MakeRequest = queue;
     queue = null;
-    const t0 = performance.now();
-    // A newer word makes this one pointless; messages only get in between two stages.
-    const yieldToMessages = () => new Promise((resolve) => setTimeout(resolve, 0));
     try {
-      const kernel = await loadKernel(kernelUrl);
-      const run = await generate(word, {
-        size,
-        marble,
-        kernelUrl,
-        cancelled: async () => {
-          await yieldToMessages();
-          return queue !== null;
-        },
-        onStage: (stage) => {
-          if (stage.id === 'planned') {
-            const samples = stage.plan.pieces.flatMap((p) => p.chunks.flat());
-            const path = new Float32Array(samples.length * 3);
-            samples.forEach((p, i) => {
-              path.set([p.x, p.y, p.z], i * 3);
-            });
-            send(
-              {
-                type: 'planned',
-                id,
-                path,
-                length: stage.plan.length,
-                pieces: stage.plan.pieces.length,
-              },
-              [path.buffer],
-            );
-          }
-          if (stage.id === 'built') {
-            const { plan, solid, parts } = stage;
-            const zones = zonesOf(plan);
-            const shares = shareOut(kernel, plan, zones, parts.run);
-            const painted = shares.map((mesh, i): [MeshData, number] => [mesh, i]);
-            if (parts.letters) painted.push([parts.letters, LETTERS]);
-            const render = shade(painted);
-            const flipper = parts.flipper && shade([[parts.flipper.mesh, FLIPPER]]);
-            const sky = bakeSky(solid.mesh, solid.min, solid.max);
-            send(
-              {
-                type: 'built',
-                id,
-                run: {
-                  word,
-                  size,
-                  marble,
-                  length: plan.length,
-                  pieces: plan.pieces.map((p) => p.kind),
-                  dimensions: solid.size,
-                  min: solid.min,
-                  max: solid.max,
-                  print: estimatePrint(parts),
-                  start: plan.start,
-                  finish: plan.finish,
-                  missing: missingLetters(word),
-                  forks: plan.pieces.flatMap((p) => p.fork ?? []),
-                  zones: zones.map((z) => z.kind),
-                  letters: parts.letters !== null,
-                },
-                mesh: parts.run,
-                render,
-                flipper,
-                sky,
-              },
-              [
-                render.positions.buffer,
-                render.normals.buffer,
-                sky.data.buffer,
-                ...(flipper ? [flipper.positions.buffer, flipper.normals.buffer] : []),
-              ],
-            );
-          }
-          if (stage.id === 'trial') {
-            const { result } = stage;
-            send({
-              type: 'trial',
-              id,
-              trial: {
-                id: stage.trial,
-                arrived: result.outcome === 'finished',
-                time: result.time,
-              },
-            });
-          }
-          if (stage.id === 'rejected') send({ type: 'rejected', id });
-        },
-      });
-      latest = { request, run };
-      send({ type: 'done', id, ms: performance.now() - t0 });
+      if (request.type === 'generate') await build(request);
+      else await remake(request);
     } catch (error) {
       const broken = !(error instanceof NoRunError);
-      if (!queue) send({ type: 'failed', id, broken, message: String(error) });
+      if (!queue && !(error instanceof CancelledError))
+        send({ type: 'failed', id: request.id, broken, message: String(error) });
     }
+    drawing = null;
   }
   busy = false;
+}
+
+async function build(request: GenerateRequest): Promise<void> {
+  const { id, word, size, marble } = request;
+  const began = performance.now();
+  const kernel = await loadKernel(kernelUrl);
+  // Kept from the moment in which the bodies are made. The request may change until then.
+  let { turn, wish } = request;
+  drawing = request;
+  const run = await generate(word, {
+    size,
+    marble,
+    making: () => {
+      ({ turn, wish } = request);
+      return wish.making;
+    },
+    colours: (zones) => coloursOf(wish, zones, word),
+    kernelUrl,
+    crew,
+    hands,
+    // Another way to print it can wait until this one is done.
+    cancelled: async () => {
+      await listen();
+      return queue?.type === 'generate';
+    },
+    onStage: (stage) => {
+      if (stage.id === 'planned') sendPlan(id, stage.plan);
+      if (stage.id === 'built') {
+        const { plan, solid, parts, zones } = stage;
+        const painted = shareOut(kernel, plan, zones, parts.run).map(
+          (mesh, i) => [mesh, i] as const,
+        );
+        const letters = parts.letters ? [[parts.letters, LETTERS] as const] : [];
+        const pieces: Piece[] = [{ kind: 'part', mesh: shade([...painted, ...letters]) }];
+        const forks = plan.pieces.flatMap((p) => p.fork ?? []);
+        if (parts.flipper) {
+          const mesh = moved(parts.flipper.mesh, placeOf(forks[0]));
+          pieces.push({ kind: 'flipper', mesh: shade([[mesh, FLIPPER]]) });
+        }
+        const sky = bakeSky(solid.mesh, solid.min, solid.max);
+        const summary: RunSummary = {
+          word,
+          size,
+          marble,
+          length: plan.length,
+          pieces: plan.pieces.map((p) => p.kind),
+          dimensions: solid.size,
+          min: solid.min,
+          max: solid.max,
+          start: plan.start,
+          finish: plan.finish,
+          missing: missingLetters(word),
+          forks,
+          zones: zones.map((z) => z.kind),
+          letters: parts.letters !== null,
+        };
+        send({ type: 'built', id, run: summary, pieces, sky }, [
+          ...buffersOf(pieces),
+          sky.data.buffer,
+        ]);
+      }
+      if (stage.id === 'made') {
+        drawing = null;
+        sendBodies(id, turn, stage.bodies);
+      }
+      if (stage.id === 'trial') {
+        const { outcome, time } = stage.result;
+        const trial = { id: stage.trial, arrived: outcome === 'finished', time };
+        send({ type: 'trial', id, trial });
+      }
+      if (stage.id === 'rejected') send({ type: 'rejected', id });
+    },
+  });
+  latest?.run.maker.free();
+  const colours = coloursOf(wish, run.zones, word);
+  const prints = printsOf(run.bodies, colours, wish.making, wish.spools.length);
+  const { bodies } = run;
+  latest = { request, run, turn, wish, colours, bodies, prints, proven: [rolledOver(bodies)] };
+  const costs = costsOf(bodies, prints, colours, wish.making, wish.spools.length);
+  send({ type: 'done', id, turn, prints, costs, ms: performance.now() - began });
+}
+
+function sendPlan(id: number, plan: Plan): void {
+  const samples = plan.pieces.flatMap((p) => p.chunks.flat());
+  const path = new Float32Array(samples.length * 3);
+  samples.forEach((p, i) => {
+    path.set([p.x, p.y, p.z], i * 3);
+  });
+  const { length, pieces } = plan;
+  send({ type: 'planned', id, path, length, pieces: pieces.length }, [path.buffer]);
+}
+
+const same = (a: readonly Body[], b: readonly Body[]) =>
+  a.length === b.length && a.every((body, i) => body === b[i]);
+/** The bodies that a marble meets, except for the flipper, which every trial brings along. */
+const rolledOver = (bodies: readonly Body[]) =>
+  bodies.filter((b) => b.kind !== 'base' && b.kind !== 'flipper');
+
+async function remake({ id, turn, wish }: MakeRequest): Promise<void> {
+  if (latest?.request.id !== id) return;
+  const began = performance.now();
+  const { run, request, proven } = latest;
+  const checkpoint = async () => {
+    await listen();
+    if (queue) throw new CancelledError('Cancelled');
+  };
+  const colours = coloursOf(wish, run.zones, request.word);
+  const bodies = await run.maker.make(wish.making, colours, checkpoint);
+  // Other colours often leave the bodies as they are.
+  if (!same(bodies, latest.bodies)) sendBodies(id, turn, bodies);
+  latest = { ...latest, bodies, turn: -1 };
+  await checkpoint();
+  const track = rolledOver(bodies);
+  if (!proven.some((p) => same(p, track))) {
+    const report = await stressTest(standing(bodies), run.plan, {
+      failFast: true,
+      roll: crew?.trial,
+      abreast: hands,
+      onTrial: checkpoint,
+    });
+    if (!report.passed) return send({ type: 'stuck', id, turn });
+    proven.push(track);
+  }
+  const prints = printsOf(bodies, colours, wish.making, wish.spools.length);
+  latest = { ...latest, turn, wish, colours, bodies, prints };
+  const costs = costsOf(bodies, prints, colours, wish.making, wish.spools.length);
+  send({ type: 'done', id, turn, prints, costs, ms: performance.now() - began });
 }

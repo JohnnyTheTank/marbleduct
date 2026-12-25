@@ -1,10 +1,16 @@
 import { strFromU8, unzipSync } from 'fflate';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { estimatePrint } from '../src/core/estimate.ts';
-import { exportParts, to3mf, toStl } from '../src/core/export.ts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { estimate } from '../src/core/estimate.ts';
+import { toStl } from '../src/core/export.ts';
+import { type Order, printFile } from '../src/core/files.ts';
 import { generate, type MarbleRun } from '../src/core/generate.ts';
+import { titlesOf } from '../src/core/guide.ts';
+import { loadKernel } from '../src/core/kernel.ts';
+import { MAKING, type Making, standing } from '../src/core/make.ts';
 import { fileName } from '../src/core/names.ts';
+import { paint } from '../src/core/paint.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
+import { printsOf } from '../src/core/prints.ts';
 import { missingLetters } from '../src/core/sign.ts';
 import { rollMarble } from '../src/core/sim.ts';
 import { TRIALS } from '../src/core/stress.ts';
@@ -12,10 +18,38 @@ import { testPiece } from '../src/core/testpiece.ts';
 import { box, join, openEdges } from './shapes.ts';
 
 const WORD = 'Grüße & <Küsse> "3"';
+const HEXES = ['#F2B632', '#1F3FA8', '#FFFFFF'];
+const MIXED: Making = { ...MAKING, mode: 'mixed' };
 let run: MarbleRun;
+let colours: number[] = [];
 beforeAll(async () => {
-  run = await generate(WORD, { size: 'l' });
+  run = await generate(WORD, {
+    size: 'l',
+    making: MIXED,
+    colours: (zones) => {
+      colours = paint(
+        zones.map((z) => z.kind),
+        HEXES,
+        'kind',
+        WORD,
+      );
+      return colours;
+    },
+  });
 }, 60_000);
+afterAll(() => run.maker.free());
+
+const order = (making: Making): Order => ({
+  word: WORD,
+  size: 'l',
+  marble: 16,
+  bodies: run.bodies,
+  colours,
+  making,
+  hexes: HEXES,
+  names: ['Sun', 'Sea', 'Snow'],
+  titles: titlesOf(run.bodies, run.zones, 'en').map((t) => `${t} & "co"`),
+});
 
 describe('a finished run', () => {
   it('is one watertight solid on the bed', () => {
@@ -25,6 +59,7 @@ describe('a finished run', () => {
     expect(openEdges(run.solid.mesh)).toBe(0);
     expect(openEdges(run.parts.run)).toBe(0);
     expect(openEdges(run.parts.letters ?? run.parts.run)).toBe(0);
+    for (const body of run.bodies) expect(openEdges(body.mesh)).toBe(0);
   });
 
   it('fits the bed it was made for', () => {
@@ -42,23 +77,25 @@ describe('a finished run', () => {
     const track = run.plan.pieces.flatMap((p) => p.chunks.flat());
     const q = track[Math.floor(track.length / 2)];
     const plug = box(q.x - 9, q.y - 9, q.z - 9, q.x + 9, q.y + 9, q.z + 9);
-    const { outcome } = rollMarble(join(run.solid.mesh, plug), run.plan);
+    const { outcome } = rollMarble(join(standing(run.bodies), plug), run.plan);
     expect(outcome).not.toBe('finished');
   });
 });
 
 describe('the print estimate', () => {
-  // Filament as Bambu Studio's slicer counted it, two walls and 15 % infill.
+  // As Bambu Studio's slicer counted it, two walls and 15 % infill.
   it('knows the filament of the test piece', async () => {
-    const { parts } = await testPiece(16);
-    const { grams, hours } = estimatePrint(parts);
-    expect(Math.abs(grams / 29.76 - 1)).toBeLessThan(0.06);
-    expect(Math.abs(hours / 1.42 - 1)).toBeLessThan(0.15);
+    const { bodies } = await testPiece(16);
+    const { grams, hours } = estimate(bodies.map((b) => b.mesh));
+    expect(Math.abs(grams / 39.1 - 1)).toBeLessThan(0.06);
+    expect(Math.abs(hours / 1.79 - 1)).toBeLessThan(0.15);
   });
 
   it('knows the filament of a run', async () => {
-    const { parts } = await generate('Pont du Gard', { size: 's' });
-    expect(Math.abs(estimatePrint(parts).grams / 132.2 - 1)).toBeLessThan(0.03);
+    const { bodies, maker } = await generate('Emma', { size: 'm' });
+    maker.free();
+    const { grams } = estimate(bodies.map((b) => b.mesh));
+    expect(Math.abs(grams / 249.56 - 1)).toBeLessThan(0.04);
   });
 });
 
@@ -66,6 +103,7 @@ describe('the sign', () => {
   // The seams between these letters once passed for parts that start in mid-air.
   it('never gets a run rejected', async () => {
     const run = await generate('MERRY CHRISTMAS EVERYONE', { size: 's' });
+    run.maker.free();
     expect(run.rejected).toBe(0);
     expect(run.missing).toEqual([]);
   });
@@ -82,12 +120,13 @@ describe('a wall that ends above a lower track', () => {
     'does not start in mid-air: %s',
     async (word) => {
       const rejected: string[] = [];
-      await generate(word, {
+      const { maker } = await generate(word, {
         size: 's',
         onStage: (s) => {
           if (s.id === 'rejected') rejected.push(s.reason);
         },
       });
+      maker.free();
       expect(rejected).toEqual([]);
     },
     60_000,
@@ -108,18 +147,17 @@ describe('print check', () => {
 });
 
 describe('3MF', () => {
-  const unpack = () => {
-    const files = unzipSync(
-      to3mf(exportParts(WORD, run.parts, ['#F2B632', '#1F3FA8']), {
-        title: WORD,
-        description: 'a "test" with a bell\u0007',
-      }),
-    );
+  const unpack = async (making: Making) => {
+    const prints = printsOf(run.bodies, colours, making, HEXES.length);
+    expect(prints).toHaveLength(1);
+    const files = unzipSync(printFile(await loadKernel(), order(making), prints[0]));
     return Object.fromEntries(Object.entries(files).map(([n, d]) => [n, strFromU8(d)]));
   };
+  const filaments = (config: string) =>
+    [...config.matchAll(/<part .*?key="extruder" value="(\d+)"/g)].map((m) => Number(m[1]));
 
-  it('is well-formed, whatever the word', () => {
-    const files = unpack();
+  it('is well-formed, whatever the word', async () => {
+    const files = await unpack(MIXED);
     expect(Object.keys(files)).toContain('[Content_Types].xml');
     for (const xml of Object.values(files)) {
       expect(xml).not.toMatch(/&(?!(amp|lt|gt|quot|apos);)/);
@@ -134,17 +172,28 @@ describe('3MF', () => {
     expect(files['3D/3dmodel.model']).toContain('Grüße &amp; &lt;Küsse&gt;');
   });
 
-  it('keeps the letters on their desk and the flipper apart', () => {
-    const model = unpack()['3D/3dmodel.model'];
+  it('keeps all colours of the run together and the flipper apart', async () => {
+    const files = await unpack(MIXED);
+    const model = files['3D/3dmodel.model'];
     const objects = [...model.matchAll(/<components>(.*?)<\/components>/g)].map(
       ([, inside]) => inside.match(/<component /g)?.length,
     );
-    expect(objects).toEqual(run.parts.flipper ? [2, 1] : [2]);
+    const [whole] = run.bodies;
+    expect(objects).toEqual([whole.shares.length, ...run.bodies.slice(1).map(() => 1)]);
     expect(model.match(/<item /g)).toHaveLength(objects.length);
+    const used = filaments(files['Metadata/model_settings.config']);
+    expect(new Set(used).size).toBe(3);
   });
 
-  it('only uses corners that exist, on or above the bed', () => {
-    const model = unpack()['3D/3dmodel.model'];
+  it('cuts stripes for an AMS, and takes one spool without', async () => {
+    const stripes: Making = { ...MAKING, mode: 'stripes' };
+    const config = 'Metadata/model_settings.config';
+    expect(new Set(filaments((await unpack({ ...stripes, ams: true }))[config])).size).toBe(3);
+    expect(new Set(filaments((await unpack(stripes))[config])).size).toBe(1);
+  });
+
+  it('only uses corners that exist, on or above the bed', async () => {
+    const model = (await unpack({ ...MAKING, mode: 'stripes', ams: true }))['3D/3dmodel.model'];
     for (const [, mesh] of model.matchAll(/<mesh>(.*?)<\/mesh>/gs)) {
       const corners = mesh.match(/<vertex /g)?.length ?? 0;
       const used = [...mesh.matchAll(/v[123]="(\d+)"/g)].map((m) => Number(m[1]));
@@ -156,12 +205,11 @@ describe('3MF', () => {
 });
 
 describe('STL and names', () => {
-  it('holds every triangle of every part', () => {
-    const parts = exportParts(WORD, run.parts, ['#F2B632', '#1F3FA8']);
-    const stl = toStl(parts);
-    const triangles = parts.reduce((n, p) => n + p.mesh.indices.length / 3, 0);
-    expect(new DataView(stl.buffer).getUint32(80, true)).toBe(triangles);
-    expect(stl.length).toBe(84 + 50 * triangles);
+  it('holds every triangle', () => {
+    const { mesh } = run.bodies[0];
+    const stl = toStl(mesh);
+    expect(new DataView(stl.buffer).getUint32(80, true)).toBe(mesh.indices.length / 3);
+    expect(stl.length).toBe(84 + (50 * mesh.indices.length) / 3);
   });
 
   it('makes safe file names', () => {

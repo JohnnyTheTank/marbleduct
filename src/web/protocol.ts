@@ -1,36 +1,66 @@
-import type { PrintEstimate } from '../core/estimate.ts';
 import type { MeshData } from '../core/geometry.ts';
+import type { Tongue } from '../core/guide.ts';
+import type { Making, Mode } from '../core/make.ts';
+import type { Overrides, Scheme } from '../core/paint.ts';
 import type { SizeId } from '../core/params.ts';
+import type { Cost, Print } from '../core/prints.ts';
 import type { ZoneKind } from '../core/split.ts';
 import type { TrialId } from '../core/stress.ts';
 import type { PieceKind, Start, SwitchInfo } from '../core/types.ts';
-import type { RenderMesh, SkyVolume } from './bake.ts';
+import type { SkyVolume } from './bake.ts';
+import type { Piece } from './pieces.ts';
+import type { BodyInfo } from './views.ts';
 
-export type GeneratorRequest = GenerateRequest | ExportRequest | TestPieceRequest;
+export type GeneratorRequest = GenerateRequest | MakeRequest | ExportRequest | TestPieceRequest;
 
-/** Asks for the file of the run that was finished last. */
-export interface ExportRequest {
-  type: 'export';
-  id: number;
-  /** Of the run and of the letters. */
-  colors: [string, string];
-  thumbnail: Uint8Array;
-}
-
-/** Asks for the switch on its own, to try the fit before printing a whole run. */
-export interface TestPieceRequest {
-  type: 'testpiece';
-  id: number;
-  marble: number;
-  color: string;
+/** Everything about a print that people choose, apart from the run itself. */
+export interface Wish {
+  making: Making;
+  /** Numbers of the PLA Basic spools in use. */
+  spools: string[];
+  scheme: Scheme;
+  overrides: Overrides;
 }
 
 export interface GenerateRequest {
   type: 'generate';
   id: number;
+  /** Running number of the wish. Answers to older ones do not count. */
+  turn: number;
   word: string;
   size: SizeId;
   marble: number;
+  wish: Wish;
+}
+
+/** Asks for the same run in other colours or for another way to print it. */
+export interface MakeRequest {
+  type: 'make';
+  id: number;
+  turn: number;
+  wish: Wish;
+}
+
+/** Asks for the files of the run that was finished last. */
+export interface ExportRequest {
+  type: 'export';
+  id: number;
+  turn: number;
+  /** The number of one print, or null for all of them. */
+  print: number | null;
+  tongue: Tongue;
+  thumbnail: Uint8Array;
+  /** The run taken apart, for the instructions, as an address with the data in it. */
+  picture?: string;
+}
+
+/** Asks for a joint and a switch on their own, to try the fit before printing a whole run. */
+export interface TestPieceRequest {
+  type: 'testpiece';
+  id: number;
+  marble: number;
+  making: Making;
+  color: string;
 }
 
 export interface RunSummary {
@@ -42,7 +72,6 @@ export interface RunSummary {
   dimensions: [number, number, number];
   min: [number, number, number];
   max: [number, number, number];
-  print: PrintEstimate;
   start: Start;
   finish: { x: number; y: number; r: number };
   /** Characters that the sign had to leave out. */
@@ -63,24 +92,38 @@ export interface TrialSummary {
 
 export type GeneratorMessage =
   | { type: 'planned'; id: number; path: Float32Array; length: number; pieces: number }
+  /** The run as it was drawn, to be shown while its bodies are being made. */
+  | { type: 'built'; id: number; run: RunSummary; pieces: Piece[]; sky: SkyVolume }
+  /** The bodies that come off the print bed, and all that marbles can touch of them. */
   | {
-      type: 'built';
+      type: 'made';
       id: number;
-      run: RunSummary;
+      turn: number;
+      bodies: BodyInfo[];
+      pieces: Piece[];
       mesh: MeshData;
-      render: RenderMesh;
-      flipper: RenderMesh | null;
-      sky: SkyVolume;
     }
   | { type: 'trial'; id: number; trial: TrialSummary }
+  /** Another plan is tried. */
   | { type: 'rejected'; id: number }
-  | { type: 'done'; id: number; ms: number }
+  /** Everything was tested, and this is how it is printed. */
+  | {
+      type: 'done';
+      id: number;
+      turn: number;
+      prints: Print[];
+      costs: Record<Mode, Cost>;
+      ms: number;
+    }
+  /** The marbles did not get through the bodies of the last wish. */
+  | { type: 'stuck'; id: number; turn: number }
   | { type: 'file'; id: number; what: 'run' | 'testpiece'; name: string; data: Uint8Array }
   /** `broken`: something did not load or crashed. Otherwise every plan was thrown away. */
   | { type: 'failed'; id: number; broken: boolean; message: string };
 
 export type PhysicsRequest =
-  | { type: 'load'; mesh: MeshData; run: RunSummary }
+  /** `soft`: the run is the same, so the marbles on it may arrive first. */
+  | { type: 'load'; mesh: MeshData; run: RunSummary; soft: boolean }
   | { type: 'drop'; count: number; every: number }
   | { type: 'clear' }
   /** The page shows the moment `now` and wants everything up to `until`, both in ms. */

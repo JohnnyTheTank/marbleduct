@@ -1,8 +1,9 @@
 /** The desk in front of the finish bowl that carries the word. */
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import { clamp } from './dmath.ts';
+import { clamp, PI, signedArea } from './dmath.ts';
 import font from './font.json' with { type: 'json' };
 import { FINISH_WALL } from './planner.ts';
+import { around, follow, type Turned } from './pose.ts';
 import type { Plan } from './types.ts';
 
 type V2 = [number, number];
@@ -68,6 +69,35 @@ export interface Sign {
   letters: Manifold;
   /** The desk without the hollows. */
   block: Manifold;
+  inlay: Inlay;
+}
+
+/**
+ * The sign for a run in parts, without a change of filament: the letters stand on a plate of their own
+ * colour, and a frame of the desk's colour with holes for them goes on top. Both lie in a pocket of the
+ * desk. Everything but the pocket is drawn lying on the bed, the frame where it goes.
+ */
+export interface Inlay {
+  back: Manifold;
+  frame: Manifold;
+  /** Holes for the letters in the frame. */
+  holes: (gap: number) => Manifold;
+  /** The letters, to be joined with the back. */
+  raised: Manifold;
+  /** In its place in the desk. */
+  pocket: (gap: number) => Manifold;
+  /** Puts something that lies on the bed into its place in the desk. */
+  place: (lying: Manifold) => Manifold;
+  /** The way back from there to the bed. */
+  down: Turned;
+}
+
+/** Thickness of the back and of the frame, whole layers of 0.2 mm. */
+export const BACK = 0.8;
+const FRAME = 1;
+
+export function freeSign({ desk, letters, block, inlay }: Sign): void {
+  for (const m of [desk, letters, block, inlay.back, inlay.frame, inlay.raised]) m.delete();
 }
 
 /** Builds the sign for a run, or nothing if the font has none of the characters. */
@@ -103,6 +133,54 @@ export function buildSign(k: ManifoldToplevel, plan: Plan, text: string): Sign |
   const tilted = lowered.rotate([45, 0, 0]);
   const letters = tilted.translate(middle, front, TOE);
 
+  const place = (lying: Manifold): Manifold => {
+    const down = lying.translate(0, 0, -BACK - FRAME);
+    const turned = down.rotate([45, 0, 0]);
+    const out = turned.translate(middle, front, TOE);
+    down.delete();
+    turned.delete();
+    return out;
+  };
+  const board = (gap: number, height: number): Manifold => {
+    const [w, h] = [deskWidth - 4 + 2 * gap, slope - 2.4 + 2 * gap];
+    const cube = k.Manifold.cube([w, h, height]);
+    const out = cube.translate(-w / 2, 1.2 - gap, 0);
+    cube.delete();
+    return out;
+  };
+  const tall = placed.extrude(FRAME + RAISED + 0.01);
+  const board1 = board(0, FRAME);
+  const inlay: Inlay = {
+    back: board(0, BACK),
+    frame: board1.translate(0, 0, BACK),
+    raised: tall.translate(0, 0, BACK - 0.01),
+    holes: (gap) => {
+      // Webs between two letters that are too thin to print are left out.
+      const wide = placed.offset(gap + 0.5, 'Round', 2, 32);
+      const narrow = wide.offset(-0.5, 'Round', 2, 32);
+      // The inside of an "o" would fall out of the frame, so there one looks down to the back.
+      const outer = narrow.toPolygons().filter((ring) => signedArea(ring) > 0);
+      const shape = k.CrossSection.nonZero(outer);
+      const deep = shape.extrude(FRAME + 2);
+      const out = deep.translate(0, 0, BACK - 1);
+      for (const m of [wide, narrow, shape, deep]) m.delete();
+      return out;
+    },
+    place,
+    down: follow(
+      { turn: [0, 0, 0, 1], shift: [-middle, -front, -TOE] },
+      { turn: around([1, 0, 0], -PI / 4), shift: [0, 0, BACK + FRAME] },
+    ),
+    pocket: (gap) => {
+      const deep = board(gap, 9);
+      const out = place(deep);
+      deep.delete();
+      return out;
+    },
+  };
+  tall.delete();
+  board1.delete();
+
   const profile = new k.CrossSection([
     [
       [0, 0],
@@ -126,8 +204,8 @@ export function buildSign(k: ManifoldToplevel, plan: Plan, text: string): Sign |
   const joint = bridged.subtract(hollow);
   const block = wedge.add(joint);
   const desk = block.subtract(letters);
-  for (const m of [section, scaled, placed, profile]) m.delete();
+  for (const m of [section, scaled, profile]) m.delete();
   for (const m of [flat, lowered, tilted, bar, upright, wedge]) m.delete();
   for (const m of [bridge, bridged, bowl, hollow, joint]) m.delete();
-  return { desk, letters, block };
+  return { desk, letters, block, inlay };
 }

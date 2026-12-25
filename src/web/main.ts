@@ -1,6 +1,8 @@
 import './style.css';
-import { FLIPPER, LETTERS, paint as shareColours } from '../core/paint.ts';
+import { stepsOf, titlesOf } from '../core/guide.ts';
+import { FLIPPER, paint as shareColours } from '../core/paint.ts';
 import type { SizeId } from '../core/params.ts';
+import { type Print, stripeHeights } from '../core/prints.ts';
 import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
 import { aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
@@ -14,11 +16,15 @@ import type {
   PhysicsMessage,
   PhysicsRequest,
   RunSummary,
+  Wish,
 } from './protocol.ts';
 import { Sound } from './sound.ts';
 import { Stage } from './stage.ts';
+import { stars } from './stars.ts';
+import { ViewBar } from './viewbar.ts';
+import { arrange, type BodyInfo, VIEWS, type View, type ViewKind, WHOLE } from './views.ts';
 import { surprise } from './words.ts';
-import { partsOf, Workshop } from './workshop.ts';
+import { type Bench, partsOf, Workshop } from './workshop.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = $<HTMLInputElement>('input');
@@ -46,6 +52,7 @@ try {
 }
 const poster = new Poster($('word'));
 const workshop = new Workshop($('workshop'));
+const viewBar = new ViewBar($('views'), WHOLE);
 const sound = new Sound();
 const generator = new Worker(new URL('./generator.worker.ts', import.meta.url), { type: 'module' });
 const physics = new Worker(new URL('./physics.worker.ts', import.meta.url), { type: 'module' });
@@ -54,11 +61,19 @@ const ask = (message: GeneratorRequest, transfer: Transferable[] = []) =>
 const tell = (message: PhysicsRequest) => physics.postMessage(message);
 
 let request = 0;
+/** Counts the wishes for colours and prints. Only the answer to the last one counts. */
+let turn = 0;
 let palette: Palette = paletteFor(FIRST_WORD);
 let look: Look = PLAIN;
 /** The colour of every slot of the run on the page. */
 let tints: string[] = [];
 let current: RunSummary | null = null;
+/** The parts of the run on the page, and how they are printed once that is worked out. */
+let bodies: BodyInfo[] = [];
+let prints: Print[] | null = null;
+let costs: Bench['costs'] = null;
+let notice: Key | null = null;
+let view: View = WHOLE;
 let firstTime = 0;
 let trials = 0;
 let proven = false;
@@ -93,6 +108,7 @@ function readAddress(): void {
   const d = hash.get('d') ?? '16';
   marble.value = [...marble.options].some((o) => o.value === d) ? d : '16';
   look = readLook(hash);
+  view = { ...WHOLE, kind: VIEWS.find((v) => v === hash.get('v')) ?? 'whole' };
 }
 
 function writeAddress(): void {
@@ -100,6 +116,7 @@ function writeAddress(): void {
   const hash = new URLSearchParams({ w: word, s: size });
   if (d !== 16) hash.set('d', String(d));
   writeLook(look, hash);
+  if (view.kind !== 'whole') hash.set('v', view.kind);
   history.replaceState(null, '', `#${hash}`);
 }
 
@@ -129,25 +146,111 @@ function paint(word: string): void {
       return dot;
     }),
   );
-  colour();
+  refresh();
 }
 
+const wish = (): Wish => {
+  const { scheme, overrides, making } = look;
+  const spools = spoolsOf(look, paletteFor(painted)).map((s) => s.code);
+  return { making, spools, scheme, overrides };
+};
+
+const topOfRun = () => bodies[0]?.max[2] ?? current?.max[2] ?? 100;
+
 /** Shares the colours out to the parts of the run. */
-function colour(): void {
-  const spools = spoolsOf(look, paletteFor(painted));
+function colour(shown: Look = look): number[] {
+  const spools = spoolsOf(shown, paletteFor(painted));
   const hexes = spools.map((s) => s.hex);
   const zones = current?.zones ?? [];
-  const numbers = shareColours(zones, hexes, look.scheme, normalizeSeed(painted), look.overrides);
-  tints = numbers.map((n) => hexes[n]);
+  const numbers = shareColours(zones, hexes, shown.scheme, normalizeSeed(painted), shown.overrides);
+  const striped = shown.making.mode === 'stripes';
+  tints = numbers.map((n) => hexes[striped ? 0 : n]);
   stage.setTints(tints);
-  const extras = { letters: current?.letters ?? false, flipper: (current?.forks.length ?? 0) > 0 };
-  workshop.show({ look, spools, parts: partsOf(zones, extras, numbers) });
+  const heights = striped ? stripeHeights(shown.making, hexes.length, topOfRun()) : [];
+  stage.setStripes(heights.map((z, i) => ({ z, hex: hexes[i + 1] })));
+  return numbers;
+}
+
+/** Brings the panel up to date with everything that is known by now. */
+function refresh(): void {
+  const numbers = colour();
+  const extras = {
+    letters: current?.letters ?? false,
+    flipper: (current?.forks.length ?? 0) > 0,
+    plate: look.making.mode === 'parts' && look.making.base,
+  };
+  workshop.show({
+    look,
+    spools: spoolsOf(look, paletteFor(painted)),
+    parts: partsOf(current?.zones ?? [], extras, numbers),
+    top: topOfRun(),
+    prints,
+    costs,
+    titles: titles(),
+    slots: bodies.map((b) => b.slots),
+    notice,
+  });
+  showViews();
+  const several = look.making.mode === 'parts' && (prints?.length ?? 2) > 1;
+  download.dataset.t = several ? 'downloadAll' : 'download';
+  download.textContent = t(several ? 'downloadAll' : 'download');
+  download.disabled = !playable || !prints;
+}
+
+const titles = () => {
+  const zones = (current?.zones ?? []).map((kind) => ({ kind }));
+  return titlesOf(bodies, zones, language());
+};
+const steps = () => stepsOf(bodies, titles(), language());
+
+/** Views in which there is something to see. A run in one piece has nothing to take apart. */
+function possible(): ViewKind[] {
+  if (!grown || bodies.length === 0) return ['whole'];
+  const parts = look.making.mode === 'parts';
+  return VIEWS.filter((v) => v === 'whole' || v === 'beds' || parts);
+}
+
+function showViews(): void {
+  const { offsetHeight } = $('views');
+  viewBar.show(view, possible(), bodies.length > 0 ? steps() : []);
+  if ($('views').offsetHeight !== offsetHeight) layout();
+}
+
+/** What waits until the run is put together again. */
+let afterwards: (() => void) | null = null;
+
+/** Shows the run the way it was chosen, as soon as that is possible. */
+function present(how: { seconds?: number; soft?: boolean } = {}): void {
+  if (!grown) return;
+  const able = possible().includes(view.kind);
+  if (!able || view.kind === 'whole') {
+    stage.arrange(null, how);
+    return;
+  }
+  // The beds of the last wish stay until the new ones are known.
+  if (view.kind === 'beds' && !prints) return;
+  const next = arrange(view, bodies, prints ?? [], look.making.bed, steps());
+  const seconds = view.kind === 'build' ? 0.8 : 1.2;
+  stage.arrange(next, { seconds, ...how, flat: view.kind === 'beds' });
+}
+
+function changeView(next: View, dragged = false): void {
+  const leaving = view.kind === 'whole' && next.kind !== 'whole';
+  view = next;
+  if (leaving) {
+    setPaused(false);
+    sweep();
+  }
+  afterwards = null;
+  present(dragged ? { seconds: 0.35, soft: true } : {});
+  showViews();
+  writeAddress();
+  layout();
 }
 
 function setPlayable(on: boolean): void {
   playable = on;
   for (const b of playButtons) b.disabled = !on;
-  download.disabled = !on;
   picture.disabled = !on;
 }
 
@@ -170,6 +273,13 @@ let last = { count: 1, every: 0.12, along: false };
 
 function play(count = 1, every = 0.12, along = false): void {
   if (!playable) return;
+  if (view.kind !== 'whole') {
+    // No marble without a run: it is put together first.
+    changeView({ ...view, kind: 'whole' });
+    afterwards = () => play(count, every, along);
+    if (calm.matches) assembled();
+    return;
+  }
   last = { count, every, along };
   setPaused(false);
   if (along) {
@@ -187,9 +297,16 @@ function grow(): void {
   const key = `${word}/${size}/${d}`;
   if (key === lastKey) return;
   // Parts that were painted by hand belong to the run they were painted on.
-  if (lastKey) look = { ...look, overrides: {} };
+  if (lastKey) look = { ...look, overrides: {}, making: { ...look.making, stripes: null } };
   lastKey = key;
   request++;
+  turn++;
+  bodies = [];
+  prints = null;
+  costs = null;
+  notice = null;
+  held = null;
+  afterwards = null;
   hint = false;
   proven = false;
   grown = false;
@@ -200,17 +317,20 @@ function grow(): void {
   paint(word);
   say(() => t('planning'));
   writeAddress();
-  ask({ type: 'generate', id: request, word, size, marble: d });
+  ask({ type: 'generate', id: request, turn, word, size, marble: d, wish: wish() });
 }
 
 function describe(): string {
   if (!current) return '';
+  if (!costs) return t(notice ?? 'waiting');
   const { missing } = current;
+  const cost = costs[look.making.mode];
   const ready = t('ready', {
     length: decimal(current.length / 1000, 2),
     size: current.dimensions.map((x) => Math.ceil(x)).join(' × '),
-    grams: Math.round(current.print.grams / 5) * 5,
-    hours: Math.round(current.print.hours),
+    prints: cost.prints === 1 ? t('onePrint') : t('prints', { n: cost.prints }),
+    grams: Math.round(cost.grams / 5) * 5,
+    hours: Math.round(cost.hours),
     marbles: TEST_MARBLES,
     time: decimal(firstTime, 1),
   });
@@ -222,8 +342,30 @@ function start(): void {
   if (!proven || !grown || playable) return;
   setPlayable(true);
   exporting = false;
+  refresh();
   report(describe);
-  play(3, 0.55);
+  if (view.kind === 'whole') play(3, 0.55);
+}
+
+/** Asks for the same run in other colours or for another way to print it. */
+function remake(): void {
+  if (broken) return;
+  turn++;
+  prints = null;
+  notice = 'waiting';
+  if (current && lastKey) ask({ type: 'make', id: request, turn, wish: wish() });
+}
+
+type Made = Extract<GeneratorMessage, { type: 'made' }>;
+/** New parts that wait for their places on the print beds. */
+let held: Made | null = null;
+
+function install(made: Made): void {
+  held = null;
+  bodies = made.bodies;
+  const floor = Math.min(0, ...bodies.map((b) => b.min[2]));
+  stage.swap(made.pieces, floor);
+  present({ seconds: 0 });
 }
 
 function save(name: string, data: Blob): void {
@@ -266,11 +408,21 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       break;
     case 'built':
       current = data.run;
-      colour();
-      stage.showRun({ mesh: data.render, flipper: data.flipper, sky: data.sky, run: data.run });
-      tell({ type: 'load', mesh: data.mesh, run: data.run });
-      physicsRun++;
+      bodies = [];
+      refresh();
+      stage.showRun({ pieces: data.pieces, sky: data.sky, run: data.run });
       break;
+    case 'made': {
+      if (!current) break;
+      // The marbles on the run may arrive before its parts are exchanged.
+      const soft = proven;
+      tell({ type: 'load', mesh: data.mesh, run: current, soft });
+      if (!soft) physicsRun++;
+      if (view.kind === 'beds' && proven) held = data;
+      else install(data);
+      refresh();
+      break;
+    }
     case 'trial':
       if (trials === 0) firstTime = data.trial.time;
       trials++;
@@ -284,11 +436,29 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       report(() => t('rejected'));
       break;
     case 'done':
+      if (data.turn === turn) {
+        ({ prints, costs } = data);
+        notice = null;
+        if (held) install(held);
+        if (view.kind === 'beds') present({ seconds: playable ? 0.8 : 1.2 });
+      }
+      if (proven) {
+        refresh();
+        report(describe);
+      }
       proven = true;
       start();
       break;
+    case 'stuck':
+      if (data.turn !== turn) break;
+      notice = 'stuck';
+      costs = null;
+      if (held) install(held);
+      refresh();
+      report(describe);
+      break;
     case 'file':
-      say(() => t(current?.forks.length ? 'savedFlipper' : 'saved'));
+      say(() => t(data.name.endsWith('.zip') ? 'savedAll' : 'saved'));
       break;
     case 'failed':
       lastKey = '';
@@ -314,8 +484,18 @@ stage.onHear = (hits, rolling) => sound.update(hits, rolling);
 
 stage.onGrown = () => {
   grown = true;
+  present();
+  showViews();
   start();
 };
+
+function assembled(): void {
+  const next = afterwards;
+  afterwards = null;
+  next?.();
+}
+stage.onArranged = assembled;
+viewBar.onChange = changeView;
 
 $('drop').addEventListener('click', () => play());
 $('rain').addEventListener('click', () => play(RAIN.count, RAIN.every));
@@ -341,15 +521,29 @@ stage.onRideEnd = () => {
 
 // The buttons stay enabled meanwhile: a disabled one would lose the focus of the keyboard.
 let exporting = false;
-download.addEventListener('click', async () => {
-  if (exporting) return;
+async function deliver(print: number | null): Promise<void> {
+  if (exporting || !prints || !playable) return;
   exporting = true;
-  // Whatever changes while the picture is taken, the file is the run of this moment.
-  const id = request;
-  const colors: [string, string] = [tints[0], tints[LETTERS]];
+  // Whatever changes while the pictures are taken, the file is the run of this moment.
+  const [id, now] = [request, turn];
   const thumbnail = await stage.snapshot();
-  ask({ type: 'export', id, colors, thumbnail }, [thumbnail.buffer as ArrayBuffer]);
-});
+  const apart = arrange({ ...WHOLE, kind: 'apart', far: 0.75 }, bodies, prints, 0, []);
+  const picture = print === null ? stage.photo(1280, 960, apart) : undefined;
+  const message: GeneratorRequest = {
+    type: 'export',
+    id,
+    turn: now,
+    print,
+    tongue: language(),
+    thumbnail,
+    picture,
+  };
+  ask(message, [thumbnail.buffer as ArrayBuffer]);
+}
+download.addEventListener('click', () =>
+  deliver(look.making.mode === 'parts' && (prints?.length ?? 0) > 1 ? null : 0),
+);
+workshop.onDownload = deliver;
 
 let drawing = false;
 const noPicture = () => t('noPicture');
@@ -369,17 +563,26 @@ picture.addEventListener('click', async () => {
 });
 
 $('test-piece').addEventListener('click', () => {
-  const { marble: d } = settings();
-  ask({ type: 'testpiece', id: request, marble: d, color: tints[FLIPPER] });
   about.close();
+  testPiece();
 });
+function testPiece(): void {
+  const { marble: d } = settings();
+  const { making } = look;
+  ask({ type: 'testpiece', id: request, marble: d, making, color: tints[FLIPPER] ?? '#ffffff' });
+}
+workshop.onTestPiece = testPiece;
 
 workshop.onChange = (next) => {
   look = next;
   writeAddress();
+  remake();
   paint(painted);
+  if (playable) report(describe);
+  if (!possible().includes(view.kind)) changeView({ ...view, kind: 'whole' });
 };
-workshop.onPoint = (slot) => stage.highlight(slot);
+workshop.onPreview = (next) => colour(next);
+workshop.onPoint = (slots) => stage.highlight(slots);
 workshop.onToggle = (open) => {
   $('workshop-open').setAttribute('aria-expanded', String(open));
   document.body.classList.toggle('working', open);
@@ -469,7 +672,7 @@ function translate(): void {
     }),
   );
   status.textContent = state();
-  if (current) colour();
+  refresh();
 }
 $('language').addEventListener('click', () => {
   setLanguage(language() === 'de' ? 'en' : 'de');
@@ -488,7 +691,10 @@ function layout(): void {
   const header = document.querySelector('header') as HTMLElement;
   const main = document.querySelector('main') as HTMLElement;
   const wide = window.innerWidth > 1080;
-  const top = header.offsetHeight * 0.7;
+  const head = header.offsetHeight;
+  const bar = $('views');
+  document.documentElement.style.setProperty('--head', `${head * 0.86}px`);
+  const top = head * 0.8 + bar.offsetHeight;
   const beside = sideways.matches;
   const panel = $('workshop');
   // The panel stands beside the run, on phones below it.
@@ -531,6 +737,11 @@ poster.set(input.value.trim());
 // Each part of the alphabet is a file of its own, loaded with the first word that needs it.
 document.fonts.addEventListener('loadingdone', () => poster.show());
 grow();
+stars().then((count) => {
+  const number = document.querySelector('#github .stars') as HTMLElement;
+  number.hidden = count === null;
+  number.textContent = count === null ? '' : decimal(count, 0);
+});
 
 // For measuring and filming, see scripts/.
 Object.assign(window, { marbleduct: { stage, drop: play, isPlayable: () => playable } });
