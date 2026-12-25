@@ -85,6 +85,12 @@ The page speaks English and German, works with keyboard and touch, and respects 
   <img src="docs/ride.webp" alt="The camera follows a marble down the track, through arches and around a spiral" width="100%">
 </p>
 
+**Save picture** gives you the run as a poster, 1600 × 2000 pixels, with the marbles where they are at that moment:
+
+<p align="center">
+  <img src="docs/posters.webp" alt="Four posters with the words Pisa, Domino, Lisbon and Leonardo, each in front of its own colour with its marble run" width="100%">
+</p>
+
 ## Print it
 
 Two walls, 15 % infill, 0.2 mm layers, no supports. PLA is fine.
@@ -171,7 +177,7 @@ Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 17
 | Ride along       | 144               | 8.5 ms        | 0.2 ms        | 3.2 ms        |
 
 If a GPU cannot keep up, the page lowers its resolution before it drops frames. The page also runs in Firefox and
-Safari; Safari holds pages to 60 frames per second unless you change that in its settings.
+Safari; Safari holds pages to about 60 frames per second unless you change that in its settings.
 
 ## Tested on 1,020 runs
 
