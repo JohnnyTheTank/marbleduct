@@ -59,22 +59,22 @@ Proven   9 of 9 marbles arrived, the first after 1.3 s
 Wrote    marbleduct-pont-du-gard-s.3mf
 ```
 
-| Option | | Default |
-| --- | --- | --- |
-| `-s`, `--size` | `s`, `m` or `l`: footprint of up to 172, 208 or 244 mm | `m` |
-| `-b`, `--marble` | marble diameter in mm, 12 to 20 | `16` |
-| `-o`, `--out` | output file, `.3mf` or `.stl` | from the word |
-| `--json` | print the test report as JSON | |
+| Option           |                                                        | Default       |
+| ---------------- | ------------------------------------------------------ | ------------- |
+| `-s`, `--size`   | `s`, `m` or `l`: footprint of up to 172, 208 or 244 mm | `m`           |
+| `-b`, `--marble` | marble diameter in mm, 12 to 20                        | `16`          |
+| `-o`, `--out`    | output file, `.3mf` or `.stl`                          | from the word |
+| `--json`         | print the test report as JSON                          |               |
 
 ## On the page
 
-|  |  |
-| --- | --- |
-| **Space** or the big marble | drops a marble |
-| **Let it rain** | sixty of them |
-| **Ride along** | puts the camera behind the next marble |
-| Drag, scroll or pinch | turn the run and look closer |
-| Just type | starts a new word |
+|                             |                                        |
+| --------------------------- | -------------------------------------- |
+| **Space** or the big marble | drops a marble                         |
+| **Let it rain**             | sixty of them                          |
+| **Ride along**              | puts the camera behind the next marble |
+| Drag, scroll or pinch       | turn the run and look closer           |
+| Just type                   | starts a new word                      |
 
 The page speaks English and German, works with keyboard and touch, and respects reduced motion.
 
@@ -88,17 +88,17 @@ Two walls, 15 % infill, 0.2 mm layers, no supports. PLA is fine.
 
 These runs were sliced with Bambu Studio's standard profile, without a warning:
 
-| Word | Size | Printer | Time | Filament |
-| --- | --- | --- | --- | --- |
-| Pont du Gard | small | A1 mini | 5 h 16 min | 132 g |
-| marbleduct | medium | A1 | 9 h 22 min | 238 g |
-| aqueduct | large, two colours | A1 | 16 h 27 min | 395 g |
+| Word         | Size               | Printer | Time        | Filament |
+| ------------ | ------------------ | ------- | ----------- | -------- |
+| Pont du Gard | small              | A1 mini | 5 h 16 min  | 132 g    |
+| marbleduct   | medium             | A1      | 9 h 22 min  | 238 g    |
+| aqueduct     | large, two colours | A1      | 16 h 27 min | 395 g    |
 
-* **Two colours are optional.** The letters on the desk are a part of their own, so an AMS or a second
+- **Two colours are optional.** The letters on the desk are a part of their own, so an AMS or a second
   extruder can print them in another colour. With one filament they come out raised.
-* **The small loose part is the flipper** of the switch. Put it on the pin where the track parts, with the
+- **The small loose part is the flipper** of the switch. Put it on the pin where the track parts, with the
   long tongue pointing uphill. It has to turn freely.
-* **Drop marbles one or two at a time.** That is what the runs are tested for.
+- **Drop marbles one or two at a time.** That is what the runs are tested for.
 
 ## How it works
 
@@ -156,11 +156,11 @@ shadows through a coarse 3D texture. One marble costs as much as a hundred.
 
 Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 1720 pixels), large run:
 
-| | Frames per second | Slowest frame | CPU per frame | GPU per frame |
-| --- | --- | --- | --- | --- |
-| Three marbles | 144 | 10.9 ms | 0.2 ms | 2.1 ms |
-| Rain, 60 marbles | 144 | 8.7 ms | 0.2 ms | 2.0 ms |
-| Ride along | 144 | 8.8 ms | 0.2 ms | 2.1 ms |
+|                  | Frames per second | Slowest frame | CPU per frame | GPU per frame |
+| ---------------- | ----------------- | ------------- | ------------- | ------------- |
+| Three marbles    | 144               | 10.9 ms       | 0.2 ms        | 2.1 ms        |
+| Rain, 60 marbles | 144               | 8.7 ms        | 0.2 ms        | 2.0 ms        |
+| Ride along       | 144               | 8.8 ms        | 0.2 ms        | 2.1 ms        |
 
 If a GPU cannot keep up, the page lowers its resolution before it drops frames.
 
@@ -178,20 +178,20 @@ that is your finger.
 
 ## What is not proven
 
-* **No run has been printed yet.** The slicer is happy, the simulation is happy, but friction, layer lines and
+- **No run has been printed yet.** The slicer is happy, the simulation is happy, but friction, layer lines and
   stringing are guesses until somebody prints one. If you do, please open an issue, with a photo if you can.
-* **The flipper is the most delicate part.** Its hole is 0.4 mm wider than the pin all around. If your printer
+- **The flipper is the most delicate part.** Its hole is 0.4 mm wider than the pin all around. If your printer
   runs tight, widen it with a drill bit.
-* **Marbles differ.** Measure yours. The runs tolerate 0.8 mm more or less in diameter.
+- **Marbles differ.** Measure yours. The runs tolerate 0.8 mm more or less in diameter.
 
 ## Prior art
 
-* [Marble Fountain](https://github.com/Will-Morr/MarbleFountain) by Will Morrison grows large, dense sculptures
+- [Marble Fountain](https://github.com/Will-Morr/MarbleFountain) by Will Morrison grows large, dense sculptures
   for steel balls, with a motor and a screw lift
   ([Hackaday](https://hackaday.com/2025/11/09/mesmerizing-marble-runs-from-procedural-generation)). It is written in
   Python and OpenSCAD and far wilder than anything here. Marbleduct is the small sibling for the desk: no motor, no
   supports, no installation, and a test before the print.
-* An earlier [generator from 2020](https://hackaday.com/2020/03/04/procedurally-generating-marble-runs), also on
+- An earlier [generator from 2020](https://hackaday.com/2020/03/04/procedurally-generating-marble-runs), also on
   Hackaday.
 
 ## Development
@@ -204,12 +204,12 @@ npx tsx scripts/switch-train.ts 24    # touching marbles on the switch
 npx tsx scripts/fps.ts aqueduct l 1512x860@2 --window   # frame times (after npm run build)
 ```
 
-| Folder | |
-| --- | --- |
-| `src/core` | planner, geometry, simulation, export; no DOM, runs in Node and in workers |
-| `src/web` | the page |
-| `src/cli.ts` | the command line |
-| `scripts` | test benches, measurements and the camera for the pictures above |
+| Folder       |                                                                            |
+| ------------ | -------------------------------------------------------------------------- |
+| `src/core`   | planner, geometry, simulation, export; no DOM, runs in Node and in workers |
+| `src/web`    | the page                                                                   |
+| `src/cli.ts` | the command line                                                           |
+| `scripts`    | test benches, measurements and the camera for the pictures above           |
 
 ## License
 
