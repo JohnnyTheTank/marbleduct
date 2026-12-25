@@ -158,8 +158,9 @@ function standing(
   height: number,
   grow = 0,
 ): Manifold {
-  const flat = k.CrossSection.union(outlines.map((o) => k.CrossSection.nonZero([o])));
-  const wide = grow > 0 ? flat.offset(grow, 'Miter', 2) : flat;
+  const shapes = outlines.map((o) => arena.keep(k.CrossSection.nonZero([o])));
+  const flat = arena.keep(k.CrossSection.union(shapes));
+  const wide = grow > 0 ? arena.keep(flat.offset(grow, 'Miter', 2)) : flat;
   const solid = arena.keep(wide.extrude(height + grow));
   return arena.keep(arena.keep(solid.rotate([0, 0, (h * 180) / Math.PI])).translate(x, y, 0));
 }
@@ -352,7 +353,8 @@ export function withoutLumps(
       const inside =
         max[0] < x + reach - 0.1 && min[0] > x - reach + 0.1 && max[1] < y + reach - 0.1;
       // Ceilings that are almost level become a lot wider within the last bit.
-      if (here && low && inside && m.slice(max[2] - 0.002).area() < LUMP.ceiling) lumps.push(m);
+      const ceiling = () => arena.keep(m.slice(max[2] - 0.002)).area();
+      if (here && low && inside && ceiling() < LUMP.ceiling) lumps.push(m);
     }
   }
   const cut = lumps.length > 0 ? part.subtract(arena.keep(k.Manifold.union(lumps))) : null;

@@ -1,7 +1,7 @@
 /** The base plate: follows the feet of a run, holds each of them in a pocket, and splits for small beds. */
 import type { CrossSection } from 'manifold-3d';
 import { signedArea } from './dmath.ts';
-import type { V2 } from './geometry.ts';
+import { Arena, type V2 } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 
 /** Thickness below the feet, and how deep they stand in it. */
@@ -21,6 +21,7 @@ const square = (x0: number, y0: number, x1: number, y1: number): V2[] => [
 /** Cuts an outline along x = `at` (or y, with `turned`) into two that hold each other with tabs. */
 function halve(
   k: ManifoldToplevel,
+  arena: Arena,
   shape: CrossSection,
   at: number,
   turned: boolean,
@@ -30,7 +31,7 @@ function halve(
   const { min, max } = shape.bounds();
   const [lo, hi] = turned ? [min[0], max[0]] : [min[1], max[1]];
   const far = 1000;
-  const area = (p: V2[]) => shape.intersect([flip(p)]).area();
+  const area = (p: V2[]) => arena.keep(shape.intersect([flip(p)])).area();
   const tabs: V2[][] = [];
   const { neck, head, length } = TAB;
   let last = Number.NEGATIVE_INFINITY;
@@ -50,11 +51,12 @@ function halve(
       ]),
     );
   }
-  const left = shape.intersect([flip(square(-far, -far, at, far))]);
-  const right = shape.intersect([flip(square(at + gap, -far, far, far))]);
+  const left = arena.keep(shape.intersect([flip(square(-far, -far, at, far))]));
+  const right = arena.keep(shape.intersect([flip(square(at + gap, -far, far, far))]));
   if (tabs.length === 0) return [left, right];
-  const all = k.CrossSection.nonZero(tabs);
-  return [left.add(all), right.subtract(all.offset(gap, 'Miter', 2))];
+  const all = arena.keep(k.CrossSection.nonZero(tabs));
+  const slots = arena.keep(all.offset(gap, 'Miter', 2));
+  return [arena.keep(left.add(all)), arena.keep(right.subtract(slots))];
 }
 
 export interface BaseOptions {
@@ -69,26 +71,29 @@ export function buildBase(
   parts: Manifold[],
   { gap, bed }: BaseOptions,
 ): Manifold[] {
-  const shadows = k.CrossSection.union(
-    parts.map((p) => {
-      const low = p.trimByPlane([0, 0, -1], -BASE.pocket);
-      // The shadow alone sometimes misses a bulge at half height.
-      const heights = [0.25, 0.5, 0.75].map((h) => low.slice(h * BASE.pocket));
-      const shape = k.CrossSection.union([low.project(), ...heights]);
-      low.delete();
-      return shape;
-    }),
-  );
+  const arena = new Arena();
+  const outlines = parts.map((p) => {
+    const low = p.trimByPlane([0, 0, -1], -BASE.pocket);
+    // The shadow alone sometimes misses a bulge at half height.
+    const heights = [0.25, 0.5, 0.75].map((h) => arena.keep(low.slice(h * BASE.pocket)));
+    const shape = k.CrossSection.union([arena.keep(low.project()), ...heights]);
+    low.delete();
+    return arena.keep(shape);
+  });
+  const shadows = arena.keep(k.CrossSection.union(outlines));
   // Specks between two parts would grow to a post when the outline is widened and narrowed again.
   const clean = (shape: CrossSection) =>
-    k.CrossSection.nonZero(shape.toPolygons().filter((ring) => Math.abs(signedArea(ring)) > 1));
-  const feet = clean(shadows.simplify(0.005));
+    arena.keep(
+      k.CrossSection.nonZero(shape.toPolygons().filter((ring) => Math.abs(signedArea(ring)) > 1)),
+    );
+  const feet = clean(arena.keep(shadows.simplify(0.005)));
   let outline = feet;
   for (const close of [6, 14, 30, 60]) {
-    const wide = feet.offset(RIM + close, 'Round', 2, 32).offset(-close, 'Round', 2, 32);
+    const wider = arena.keep(feet.offset(RIM + close, 'Round', 2, 32));
+    const wide = arena.keep(wider.offset(-close, 'Round', 2, 32));
     // Small holes only make it harder to pick up.
     const rings = wide.toPolygons().filter((p) => signedArea(p) > 0 || signedArea(p) < -500);
-    outline = k.CrossSection.nonZero(rings);
+    outline = arena.keep(k.CrossSection.nonZero(rings));
     if (rings.filter((p) => signedArea(p) > 0).length === 1) break;
   }
   // A rim that is a little narrower at some places beats a plate in two pieces.
@@ -96,11 +101,13 @@ export function buildBase(
   const middle = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
   const half = bed / 2 - 0.1;
   if (Math.max(max[0] - min[0], max[1] - min[1]) < bed - 3)
-    outline = outline.intersect([
-      square(middle[0] - half, middle[1] - half, middle[0] + half, middle[1] + half),
-    ]);
-  const wider = clean(feet.offset(gap + 0.5, 'Round', 2, 32));
-  const pockets = wider.offset(-0.5, 'Round', 2, 32);
+    outline = arena.keep(
+      outline.intersect([
+        square(middle[0] - half, middle[1] - half, middle[0] + half, middle[1] + half),
+      ]),
+    );
+  const wider = clean(arena.keep(feet.offset(gap + 0.5, 'Round', 2, 32)));
+  const pockets = arena.keep(wider.offset(-0.5, 'Round', 2, 32));
 
   let pieces = [outline];
   for (const turned of [false, true]) {
@@ -113,14 +120,14 @@ export function buildBase(
       const out: CrossSection[] = [];
       let rest = p;
       for (let i = 1; i < count; i++) {
-        const [one, more] = halve(k, rest, min[axis] + (length * i) / count, turned, gap);
+        const [one, more] = halve(k, arena, rest, min[axis] + (length * i) / count, turned, gap);
         out.push(one);
         rest = more;
       }
       return [...out, rest];
     });
   }
-  return pieces.flatMap((shape) => {
+  const out = pieces.flatMap((shape) => {
     const slab = shape.extrude(BASE.floor + BASE.pocket);
     const holes = pockets.extrude(BASE.pocket + 1);
     const sunk = holes.translate(0, 0, BASE.floor);
@@ -134,4 +141,6 @@ export function buildBase(
     for (const b of bodies) if (!large.includes(b)) b.delete();
     return large;
   });
+  arena.free();
+  return out;
 }

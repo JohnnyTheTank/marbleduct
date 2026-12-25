@@ -58,10 +58,10 @@ export function fromMesh(k: ManifoldToplevel, mesh: MeshData): Manifold {
 /** Collects everything the kernel allocates, so that it can be freed in one go. */
 export class Arena {
   // A set, because the union of a single part is that part itself.
-  private readonly items = new Set<Manifold>();
-  keep(m: Manifold): Manifold {
-    this.items.add(m);
-    return m;
+  private readonly items = new Set<{ delete(): void }>();
+  keep<T extends { delete(): void }>(item: T): T {
+    this.items.add(item);
+    return item;
   }
   free(): void {
     for (const m of this.items) m.delete();

@@ -9,7 +9,6 @@ import { type Body, placeOf, standing } from '../core/make.ts';
 import { FLIPPER, LETTERS, paint } from '../core/paint.ts';
 import { moved } from '../core/pose.ts';
 import { costsOf, type Print, printsOf } from '../core/prints.ts';
-import { normalizeSeed } from '../core/rng.ts';
 import { missingLetters } from '../core/sign.ts';
 import { shareOut, type Zone } from '../core/split.ts';
 import { stressTest } from '../core/stress.ts';
@@ -59,11 +58,11 @@ self.onmessage = ({ data }: MessageEvent<GeneratorRequest>) => {
   if (data.type === 'export' || data.type === 'testpiece') {
     const work = data.type === 'export' ? exportFiles(data) : exportTestPiece(data);
     work.catch((error) => {
-      send({ type: 'failed', id: data.id, broken: true, message: String(error) });
+      send({ type: 'failed', id: data.id, what: 'file', broken: true, message: String(error) });
     });
     return;
   }
-  // A run whose bodies are still to be made takes the new wish along.
+  // A run whose bodies are still to be made takes the new wish along, a later one has to wait.
   const open = queue?.type === 'generate' ? queue : drawing;
   if (data.type === 'make' && open) Object.assign(open, { wish: data.wish, turn: data.turn });
   else queue = data;
@@ -72,7 +71,7 @@ self.onmessage = ({ data }: MessageEvent<GeneratorRequest>) => {
 
 async function exportFiles(request: ExportRequest): Promise<void> {
   const { id, turn, print, tongue, thumbnail, picture } = request;
-  if (latest?.request.id !== id || latest.turn !== turn) return;
+  if (latest?.request.id !== id || latest.turn !== turn) return send({ type: 'missed', id });
   const { run, wish, bodies, colours, prints } = latest;
   const { word, size, marble } = latest.request;
   const spools = wish.spools.map(filament);
@@ -110,7 +109,7 @@ const coloursOf = ({ spools, scheme, overrides }: Wish, zones: readonly Zone[], 
     zones.map((z) => z.kind),
     spools.map((s) => filament(s).hex),
     scheme,
-    normalizeSeed(word),
+    word,
     overrides,
   );
 
@@ -147,7 +146,7 @@ function boxOf({ positions: p }: MeshData) {
 /** Messages only get in between two stages. */
 const listen = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** The run that is being planned, until its bodies are made. */
+/** The run that is being planned, until somebody begins to make its bodies. */
 let drawing: GenerateRequest | null = null;
 
 async function work(): Promise<void> {
@@ -156,12 +155,17 @@ async function work(): Promise<void> {
     const request: GenerateRequest | MakeRequest = queue;
     queue = null;
     try {
-      if (request.type === 'generate') await build(request);
-      else await remake(request);
+      if (request.type === 'generate') {
+        drawing = request;
+        await build(request);
+      } else await remake(request);
     } catch (error) {
       const broken = !(error instanceof NoRunError);
-      if (!queue && !(error instanceof CancelledError))
-        send({ type: 'failed', id: request.id, broken, message: String(error) });
+      // Without a run, a wish for other parts of it is no use either.
+      const next = queue as GenerateRequest | MakeRequest | null;
+      const over = request.type === 'generate' ? next?.type === 'generate' : next !== null;
+      if (!over && !(error instanceof CancelledError))
+        send({ type: 'failed', id: request.id, what: 'run', broken, message: String(error) });
     }
     drawing = null;
   }
@@ -174,12 +178,12 @@ async function build(request: GenerateRequest): Promise<void> {
   const kernel = await loadKernel(kernelUrl);
   // Kept from the moment in which the bodies are made. The request may change until then.
   let { turn, wish } = request;
-  drawing = request;
   const run = await generate(word, {
     size,
     marble,
     making: () => {
       ({ turn, wish } = request);
+      drawing = null;
       return wish.making;
     },
     colours: (zones) => coloursOf(wish, zones, word),
@@ -227,10 +231,7 @@ async function build(request: GenerateRequest): Promise<void> {
           sky.data.buffer,
         ]);
       }
-      if (stage.id === 'made') {
-        drawing = null;
-        sendBodies(id, turn, stage.bodies);
-      }
+      if (stage.id === 'made') sendBodies(id, turn, stage.bodies);
       if (stage.id === 'trial') {
         const { outcome, time } = stage.result;
         const trial = { id: stage.trial, arrived: outcome === 'finished', time };

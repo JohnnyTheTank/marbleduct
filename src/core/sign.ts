@@ -1,5 +1,5 @@
 /** The desk in front of the finish bowl that carries the word. */
-import type { Manifold, ManifoldToplevel } from 'manifold-3d';
+import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import { clamp, PI, signedArea } from './dmath.ts';
 import font from './font.json' with { type: 'json' };
 import { FINISH_WALL } from './planner.ts';
@@ -80,6 +80,8 @@ export interface Sign {
 export interface Inlay {
   back: Manifold;
   frame: Manifold;
+  /** Outline of the letters on the slope. */
+  ink: CrossSection;
   /** Holes for the letters in the frame. */
   holes: (gap: number) => Manifold;
   /** The letters, to be joined with the back. */
@@ -97,7 +99,8 @@ export const BACK = 0.8;
 const FRAME = 1;
 
 export function freeSign({ desk, letters, block, inlay }: Sign): void {
-  for (const m of [desk, letters, block, inlay.back, inlay.frame, inlay.raised]) m.delete();
+  const { back, frame, raised, ink } = inlay;
+  for (const m of [desk, letters, block, back, frame, raised, ink]) m.delete();
 }
 
 /** Builds the sign for a run, or nothing if the font has none of the characters. */
@@ -154,6 +157,7 @@ export function buildSign(k: ManifoldToplevel, plan: Plan, text: string): Sign |
     back: board(0, BACK),
     frame: board1.translate(0, 0, BACK),
     raised: tall.translate(0, 0, BACK - 0.01),
+    ink: placed,
     holes: (gap) => {
       // Webs between two letters that are too thin to print are left out.
       const wide = placed.offset(gap + 0.5, 'Round', 2, 32);

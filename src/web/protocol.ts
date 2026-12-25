@@ -118,8 +118,10 @@ export type GeneratorMessage =
   /** The marbles did not get through the bodies of the last wish. */
   | { type: 'stuck'; id: number; turn: number }
   | { type: 'file'; id: number; what: 'run' | 'testpiece'; name: string; data: Uint8Array }
+  /** The parts have changed since the file was asked for. */
+  | { type: 'missed'; id: number }
   /** `broken`: something did not load or crashed. Otherwise every plan was thrown away. */
-  | { type: 'failed'; id: number; broken: boolean; message: string };
+  | { type: 'failed'; id: number; what: 'run' | 'file'; broken: boolean; message: string };
 
 export type PhysicsRequest =
   /** `soft`: the run is the same, so the marbles on it may arrive first. */

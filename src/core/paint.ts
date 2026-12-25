@@ -1,6 +1,6 @@
 /** Which part of a run gets which of the chosen colours. */
 import { contrast } from './filaments.ts';
-import { createRng } from './rng.ts';
+import { createRng, normalizeSeed } from './rng.ts';
 import type { ZoneKind } from './split.ts';
 
 /** Everything that has a colour has a number: first the zones, and at the end what is not one. */
@@ -36,7 +36,7 @@ export function paint(
   const n = hexes.length;
   const out = new Array<number>(SLOTS).fill(0);
   const present = KINDS.filter((kind) => zones.includes(kind));
-  const rng = createRng(`paint/${seed}`);
+  const rng = createRng(`paint/${normalizeSeed(seed)}`);
   /** Colours beyond the number of kinds go to further parts of the same kind. */
   let spare = present.length;
   zones.forEach((kind, i) => {

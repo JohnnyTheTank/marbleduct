@@ -35,10 +35,12 @@ export function printName(
 ) {
   const base = fileName(word, size, marble);
   const { kind, colours } = prints[i];
-  if (kind === 'whole') return base;
+  const number = String(i + 1).padStart(2, '0');
+  // In one piece the flipper needs a bed of its own when there is no room left beside the run.
+  if (kind === 'whole') return prints.length > 1 ? `${base}-${number}` : base;
   const slug = names[colours[0]].toLowerCase().replace(/[^a-z0-9]+/g, '-');
   // Several beds of one colour are told apart by their number.
-  return `${base}-${String(i + 1).padStart(2, '0')}-${slug}`;
+  return `${base}-${number}-${slug}`;
 }
 
 /** A mesh in slices, cut at the given heights. */

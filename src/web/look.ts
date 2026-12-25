@@ -23,10 +23,12 @@ export const PLAIN: Look = {
   making: MAKING,
 };
 
-export function spoolsOf(look: Look, palette: Palette): Filament[] {
-  const codes = look.spools ?? palette.filaments.split(' ');
-  return codes.slice(0, look.count).map(filament);
-}
+/** Numbers of all eight spools, those included that are not in use. */
+export const stockOf = (look: Look, palette: Palette): readonly string[] =>
+  look.spools ?? palette.filaments.split(' ');
+
+export const spoolsOf = (look: Look, palette: Palette): Filament[] =>
+  stockOf(look, palette).slice(0, look.count).map(filament);
 
 /** Whole numbers only, everything else in an address is somebody's typo. */
 const whole = (text: string | null, lo: number, hi: number): number | null => {

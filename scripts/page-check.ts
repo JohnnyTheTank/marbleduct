@@ -388,6 +388,107 @@ async function workshop() {
   await close();
 }
 
+/** Everything at the wrong moment: settings while a run grows, stop while its parts are exchanged. */
+async function nimble() {
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s' });
+  const at = (key: string) => page.locator(`[data-key="${key}"]`);
+  const ready = () =>
+    page
+      .waitForFunction(() => !(document.getElementById('download') as any).disabled, null, {
+        timeout: 60_000,
+      })
+      .then(() => true)
+      .catch(() => false);
+  const rolls = () =>
+    page
+      .waitForFunction(() => (window as any).marbleduct.stage.stats.marbles > 0, null, {
+        timeout: 6000,
+      })
+      .then(() => true)
+      .catch(() => false);
+  const hash = () => page.evaluate(() => new URLSearchParams(location.hash.slice(1)));
+  const get = (key: string) =>
+    page.evaluate((key) => new URLSearchParams(location.hash.slice(1)).get(key), key);
+
+  // One throw of the die before anything is there, and more while it grows.
+  await page.click('#mix');
+  check('new colours before the first run is there', await ready(), await status(page));
+  await page.fill('#input', 'Pisa');
+  for (let i = 0; i < 8; i++) {
+    await page.waitForTimeout(250);
+    await page.click('#mix');
+  }
+  check('and all the time while one grows', await ready(), await status(page));
+
+  await page.click('#workshop-open');
+  await page.click('#rain');
+  await at('count-4').click();
+  await ready();
+  await page.click('#stop');
+  await page.click('#drop');
+  check('marbles roll after stop, even with new parts', await rolls());
+
+  await at('tab-print').click();
+  await page.selectOption('[data-key="bed"]', 'own');
+  await at('bed-size').click({ clickCount: 3 });
+  await page.keyboard.type('200');
+  check(
+    'the width of the bed is typed where it belongs',
+    (await page.inputValue('#input')) === 'Pisa',
+  );
+  await page.keyboard.press('Tab');
+  check('and is taken over', (await get('b')) === '200', await get('b'));
+  await at('base').focus();
+  await page.keyboard.press(' ');
+  check('the space bar turns a switch', (await get('g')) === '1', String(await hash()));
+  await ready();
+
+  await at('tab-colours').click();
+  if (await at('reset').count()) await at('reset').click();
+  await at('spool-0').click();
+  await at('shelf-10700').click();
+  await at('count-6').click();
+  const six = ((await get('c')) ?? '').split('.').length;
+  check('a colour from the shelf leaves room for more of them', six === 6, await get('c'));
+  await page.click('#workshop .shut');
+  await ready();
+
+  await page.fill('#input', '');
+  await page.click('#mix');
+  check('an empty field does not lose the word', (await get('w')) === 'Pisa', await get('w'));
+  await page.fill('#input', 'Pisa');
+
+  await page.evaluate(() => {
+    location.hash = '#w=Pisa&s=s&c=10700.10400&p=stripes';
+  });
+  await page.waitForFunction(
+    () => /1 print\b/.test(document.getElementById('status')?.textContent ?? ''),
+    null,
+    { timeout: 60_000 },
+  );
+  const saved = await download(page, () => page.click('#download'));
+  check(
+    'a link in the open page changes the look',
+    saved.name === 'marbleduct-pisa-s.3mf',
+    saved.name,
+  );
+  await page.evaluate(() => {
+    location.hash = '#w=Noah&s=s&c=10700.10400&o=0-1';
+  });
+  await page.waitForTimeout(500);
+  check('and keeps what was painted by hand', (await get('o')) === '0-1', await get('o'));
+  await ready();
+
+  // The beds wait for prints that are not there yet, and the marble must not wait with them.
+  await page.click('#mix');
+  await page.click('label:has(input[value=beds])');
+  await page.click('#drop');
+  check('a marble does not wait for the print beds', await rolls());
+  await ready();
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
 /** What only happens on phones, on weak connections or once a night. */
 async function rough() {
   const phone = await openPage({ hash: '#w=Emma&s=s', width: 390, height: 844, touch: true });
@@ -641,7 +742,7 @@ async function phone(width: number, height: number, locale = 'en-US') {
 const GROUPS: Record<string, (() => Promise<void>)[]> = {
   visit: [desktop, keyboard],
   play: [hasty, rough, controls],
-  workshop: [views, workshop],
+  workshop: [views, workshop, nimble],
   offline: [
     () => offline('the geometry kernel', /manifold.*\.wasm/, true),
     () => offline('the generator', /generator\.worker/, false),

@@ -37,7 +37,9 @@ self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
       }
       next?.free();
       next = new Crowd(data.mesh, data.run);
-      if (!data.soft || !crowd) takeOver();
+      if (data.soft && crowd) break;
+      takeOver();
+      begin();
       break;
     case 'drop':
       if (!crowd) break;
@@ -66,10 +68,12 @@ function takeOver(): void {
   crowd = next;
   next = null;
   open = [];
-  begin();
 }
 
-/** What was simulated ahead no longer counts: the next state is for the moment that is shown. */
+/**
+ * What was simulated ahead no longer counts: the next state is for the moment that is shown. The page
+ * counts along, so this must happen exactly once for each of its wishes.
+ */
 function begin(): void {
   generation++;
   before.clear();
@@ -146,10 +150,8 @@ function work(): void {
   if (!crowd) return;
   const { marbles, waiting, urgent } = crowd;
   if (next && marbles.length + waiting + urgent === 0) {
-    const moment = clock;
     takeOver();
-    generation--;
-    clock = moment;
+    before.clear();
   }
   // Nobody will see what is over: on a slow device the marbles take their time instead.
   clock = Math.max(clock, now);

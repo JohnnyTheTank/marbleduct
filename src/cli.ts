@@ -13,7 +13,7 @@ import { fileName } from './core/names.ts';
 import { MAX_COLOURS, paint, SCHEMES, type Scheme } from './core/paint.ts';
 import { SIZES, type SizeId } from './core/params.ts';
 import { moved } from './core/pose.ts';
-import { printsOf } from './core/prints.ts';
+import { type Print, printsOf } from './core/prints.ts';
 import { MAX_WORD } from './core/rng.ts';
 import { TEST_MARBLES } from './core/stress.ts';
 import { testPieceFile } from './core/testpiece.ts';
@@ -208,20 +208,26 @@ const k = await loadKernel();
 let wrote = out;
 if (/\.zip$/i.test(out)) {
   writeFileSync(out, bundle(k, { order, prints, spools, tongue: 'en' }));
-} else if (/\.stl$/i.test(out)) {
-  // Every print is a file of its own, because a STL knows neither beds nor colours.
-  const write = (path: string, items: (typeof prints)[number]['items']) =>
-    writeFileSync(path, toStl(join(items.map(({ body, pose }) => moved(bodies[body].mesh, pose)))));
-  if (prints.length === 1) write(out, prints[0].items);
+} else {
+  // One file for each print, because a STL knows neither beds nor colours and a 3MF only one bed.
+  const ending = out.slice(-4).toLowerCase();
+  const write = (path: string, print: Print) =>
+    writeFileSync(
+      path,
+      ending === '.stl'
+        ? toStl(join(print.items.map(({ body, pose }) => moved(bodies[body].mesh, pose))))
+        : printFile(k, order, print),
+    );
+  if (prints.length === 1) write(out, prints[0]);
   else {
-    const folder = out.replace(/\.stl$/i, '');
+    const folder = out.slice(0, -4);
     wrote = `${folder}/`;
     mkdirSync(folder, { recursive: true });
     prints.forEach((p, i) => {
-      write(`${folder}/${String(i + 1).padStart(2, '0')}.stl`, p.items);
+      write(`${folder}/${String(i + 1).padStart(2, '0')}${ending}`, p);
     });
   }
-} else writeFileSync(out, printFile(k, order, prints[0]));
+}
 run.maker.free();
 
 if (values.json) {

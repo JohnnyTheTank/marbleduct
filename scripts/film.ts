@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Page } from 'playwright-core';
+import { mix } from '../src/web/mix.ts';
 import { openPage, playable } from './browser.ts';
 
 const [scene, out, word = 'marbleduct', size = 'l'] = process.argv.slice(2);
@@ -15,12 +16,24 @@ const film = `out/film-${scene}`;
 rmSync(film, { recursive: true, force: true });
 mkdirSync(film, { recursive: true });
 
+/** Chance, but the same one in every film. */
+const dice = (seed: number) => () => {
+  seed = (seed * 48271) % 2147483647;
+  return seed / 2147483647;
+};
+const colours = (seed: number) => mix(3, [], dice(seed)).slice(0, 3).join('.');
+/** Seeds for the colours in the hero: the first run, the typed one, and two throws of the die. */
+const LOOP = 18;
+const TYPED = 9;
+const THROWN = [29, 17];
+
 const first = scene === 'hero' ? 'aqueduct' : word;
 const { page, problems, close } = await openPage({
-  hash: `#${new URLSearchParams({ w: first, s: size })}`,
+  hash: `#${new URLSearchParams({ w: first, s: size, ...(scene === 'hero' && { c: colours(LOOP) }) })}`,
   width,
   height,
   scale: Number(process.env.SCALE ?? 1),
+  published: true,
 });
 await playable(page);
 
@@ -53,6 +66,19 @@ async function grow(page: Page, word: string): Promise<void> {
   if (to > from) cuts.push([from, to]);
 }
 
+/** Decides what chance brings next on the page: these numbers first, then the ones of a seed. */
+const load = (page: Page, seed: number, ...numbers: number[]) =>
+  page.evaluate(
+    ({ seed, numbers }) => {
+      Math.random = () => {
+        if (numbers.length > 0) return numbers.shift() as number;
+        seed = (seed * 48271) % 2147483647;
+        return seed / 2147483647;
+      };
+    },
+    { seed, numbers },
+  );
+
 const scenes: Record<string, (page: Page) => Promise<void>> = {
   async hero(page) {
     await page.waitForTimeout(1500);
@@ -64,6 +90,7 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
       await page.keyboard.press('Backspace');
       await page.waitForTimeout(35);
     }
+    await load(page, TYPED);
     for (const c of word) {
       await page.keyboard.type(c);
       await page.waitForTimeout(110);
@@ -73,7 +100,12 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForTimeout(700);
     await page.click('#rain');
     await page.mouse.move(5, 5);
-    await page.waitForTimeout(5600);
+    await page.waitForTimeout(4600);
+    for (const seed of THROWN) {
+      await load(page, seed);
+      await page.click('#mix');
+      await page.waitForTimeout(1100);
+    }
     const show = (view: string) => page.click(`label:has(input[value=${view}])`);
     await show('apart');
     await page.mouse.move(5, 5);
@@ -85,14 +117,13 @@ const scenes: Record<string, (page: Page) => Promise<void>> = {
     await page.mouse.move(5, 5);
     await page.waitForTimeout(1500);
     // The new run is the one from the beginning, so the film is a loop.
-    await page.evaluate(() => {
-      const { random } = Math;
-      Math.random = () => 0;
-      document.getElementById('new-run')?.click();
-      Math.random = random;
-    });
+    await load(page, LOOP, 0);
+    await page.click('#new-run');
+    await page.mouse.move(5, 5);
     await page.waitForTimeout(500);
-    if ((await page.inputValue('#input')) !== first) throw new Error('The film is no loop.');
+    const end = new URLSearchParams(new URL(page.url()).hash.slice(1));
+    if (end.get('w') !== first || end.get('c') !== colours(LOOP))
+      throw new Error(`The film is no loop: ${end}`);
     await grow(page, first);
     await page.waitForTimeout(1600);
   },

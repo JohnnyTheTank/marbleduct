@@ -25,6 +25,8 @@ export interface Part {
 export interface Bench {
   look: Look;
   spools: Filament[];
+  /** Numbers of all eight spools, those included that are not in use. */
+  stock: readonly string[];
   parts: Part[];
   /** Height of the run in mm. */
   top: number;
@@ -161,6 +163,7 @@ export class Workshop {
   toggle(open = !this.isOpen): void {
     if (open === this.isOpen) return;
     this.root.hidden = !open;
+    this.dragging = false;
     this.choosing = null;
     this.picked = null;
     this.onPoint([]);
@@ -338,8 +341,7 @@ export class Workshop {
       );
       button.addEventListener('click', () => {
         if (!this.bench) return;
-        const { spools, look } = this.bench;
-        const all = [...(look.spools ?? spools.map((s) => s.code))];
+        const all = [...this.bench.stock];
         // A colour that is in use already changes places.
         const twin = all.indexOf(f.code);
         if (twin >= 0) all[twin] = all[index];
@@ -454,6 +456,11 @@ export class Workshop {
       output.textContent = text(input.valueAsNumber);
       preview?.(input.valueAsNumber);
     });
+    // Back where it was, some browsers do not call it a change.
+    for (const type of ['pointerup', 'pointercancel', 'blur'])
+      input.addEventListener(type, () => {
+        this.dragging = false;
+      });
     input.addEventListener('change', () => {
       this.dragging = false;
       commit(input.valueAsNumber);

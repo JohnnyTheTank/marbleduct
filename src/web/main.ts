@@ -1,12 +1,12 @@
 import './style.css';
 import { stepsOf, titlesOf } from '../core/guide.ts';
-import { FLIPPER, MAX_COLOURS, paint as shareColours } from '../core/paint.ts';
+import { FLIPPER, paint as shareColours } from '../core/paint.ts';
 import type { SizeId } from '../core/params.ts';
 import { type Print, stripeHeights } from '../core/prints.ts';
 import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
 import { aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
-import { type Look, PLAIN, readLook, spoolsOf, writeLook } from './look.ts';
+import { type Look, PLAIN, readLook, spoolsOf, stockOf, writeLook } from './look.ts';
 import { mix, surprises } from './mix.ts';
 import { type Palette, pageFor, paletteFor } from './palettes.ts';
 import { drawPicture } from './picture.ts';
@@ -111,12 +111,15 @@ function readAddress(): void {
   look = readLook(hash);
   // Who comes without a link gets colours that nobody else has.
   if (!hash.has('w')) look = { ...look, spools: mix(look.count, []) };
-  view = { ...WHOLE, kind: VIEWS.find((v) => v === hash.get('v')) ?? 'whole' };
+  // A run in one piece has nothing to take apart.
+  const views = look.making.mode === 'parts' ? VIEWS : (['whole', 'beds'] as const);
+  view = { ...WHOLE, kind: views.find((v) => v === hash.get('v')) ?? 'whole' };
 }
 
 function writeAddress(): void {
-  const { word, size, marble: d } = settings();
-  const hash = new URLSearchParams({ w: word, s: size });
+  const { size, marble: d } = settings();
+  // The field may be empty or on its way to another word.
+  const hash = new URLSearchParams({ w: painted, s: size });
   if (d !== 16) hash.set('d', String(d));
   writeLook(look, hash);
   if (view.kind !== 'whole') hash.set('v', view.kind);
@@ -168,7 +171,7 @@ function colour(shown: Look = look): number[] {
   const spools = spoolsOf(shown, paletteFor(painted));
   const hexes = spools.map((s) => s.hex);
   const zones = current?.zones ?? [];
-  const numbers = shareColours(zones, hexes, shown.scheme, normalizeSeed(painted), shown.overrides);
+  const numbers = shareColours(zones, hexes, shown.scheme, painted, shown.overrides);
   const striped = shown.making.mode === 'stripes';
   tints = numbers.map((n) => hexes[striped ? 0 : n]);
   stage.setTints(tints, leaving);
@@ -189,6 +192,7 @@ function refresh(): void {
   workshop.show({
     look,
     spools: spoolsOf(look, paletteFor(painted)),
+    stock: stockOf(look, paletteFor(painted)),
     parts: partsOf(current?.zones ?? [], extras, numbers),
     top: topOfRun(),
     prints,
@@ -200,7 +204,7 @@ function refresh(): void {
     notice,
   });
   showViews();
-  const several = look.making.mode === 'parts' && (prints?.length ?? 2) > 1;
+  const several = (prints?.length ?? (look.making.mode === 'parts' ? 2 : 1)) > 1;
   download.dataset.t = several ? 'downloadAll' : 'download';
   download.textContent = t(several ? 'downloadAll' : 'download');
   download.disabled = !playable || !prints;
@@ -232,22 +236,21 @@ function showViews(): void {
 /** What waits until the run is put together again. */
 let afterwards: (() => void) | null = null;
 
-/** Shows the run the way it was chosen, as soon as that is possible. */
-function present(how: { seconds?: number; soft?: boolean } = {}): void {
-  if (!grown) return;
+/** Shows the run the way it was chosen, as soon as that is possible. True if that takes a while. */
+function present(how: { seconds?: number; soft?: boolean } = {}): boolean {
+  if (!grown) return false;
   const able = possible().includes(view.kind);
   if (!able || view.kind === 'whole') {
-    stage.arrange(null, how);
-    return;
+    return stage.arrange(null, how);
   }
   // The beds of the last wish stay until the new ones are known.
-  if (view.kind === 'beds' && !prints) return;
+  if (view.kind === 'beds' && !prints) return false;
   const next = arrange(view, bodies, prints ?? [], look.making.bed, steps(), stage.wide);
   const seconds = view.kind === 'build' ? 0.8 : 1.2;
-  stage.arrange(next, { seconds, ...how, flat: view.kind === 'beds' });
+  return stage.arrange(next, { seconds, ...how, flat: view.kind === 'beds' });
 }
 
-function changeView(next: View, dragged = false): void {
+function changeView(next: View, dragged = false): boolean {
   const leaving = view.kind === 'whole' && next.kind !== 'whole';
   view = next;
   if (leaving) {
@@ -255,10 +258,11 @@ function changeView(next: View, dragged = false): void {
     sweep();
   }
   afterwards = null;
-  present(dragged ? { seconds: 0.35, soft: true } : {});
+  const moving = present(dragged ? { seconds: 0.35, soft: true } : {});
   showViews();
   writeAddress();
   layout();
+  return moving;
 }
 
 function setPlayable(on: boolean): void {
@@ -288,9 +292,9 @@ function play(count = 1, every = 0.12, along = false): void {
   if (!playable) return;
   if (view.kind !== 'whole') {
     // No marble without a run: it is put together first.
-    changeView({ ...view, kind: 'whole' });
+    const moving = changeView({ ...view, kind: 'whole' });
     afterwards = () => play(count, every, along);
-    if (calm.matches) assembled();
+    if (!moving) assembled();
     return;
   }
   last = { count, every, along };
@@ -307,21 +311,25 @@ function play(count = 1, every = 0.12, along = false): void {
 const shelved: Look['spools'][] = [];
 /** The look with colours by chance. */
 function mixed(): Look {
-  const before = spoolsOf({ ...look, count: MAX_COLOURS }, paletteFor(painted)).map((s) => s.code);
+  const before = stockOf(look, paletteFor(painted));
   shelved.push(look.spools);
   return { ...look, spools: mix(look.count, before) };
 }
 
 let lastKey = '';
 let lastWord = '';
-/** Grows the run for what is in the field. A new word brings new colours, unless a link gave them. */
-function grow(given = false): void {
+/**
+ * Grows the run for what is in the field, unless it is there already. A new word brings new colours,
+ * but what a link has `given` stays.
+ */
+function grow(given = false): boolean {
   const { word, size, marble: d } = settings();
-  if (broken || !normalizeSeed(word)) return;
+  if (broken || !normalizeSeed(word)) return false;
   const key = `${word}/${size}/${d}`;
-  if (key === lastKey) return;
+  if (key === lastKey) return false;
   // Parts that were painted by hand belong to the run they were painted on.
-  if (lastKey) look = { ...look, overrides: {}, making: { ...look.making, stripes: null } };
+  if (lastKey && !given)
+    look = { ...look, overrides: {}, making: { ...look.making, stripes: null } };
   const seed = normalizeSeed(word);
   if (!given && lastWord && seed !== lastWord && surprises.colours) look = mixed();
   lastWord = seed;
@@ -346,6 +354,7 @@ function grow(given = false): void {
   say(() => t('planning'));
   writeAddress();
   ask({ type: 'generate', id: request, turn, word, size, marble: d, wish: wish() });
+  return true;
 }
 
 function describe(): string {
@@ -378,10 +387,15 @@ function start(): void {
 /** Asks for the same run in other colours or for another way to print it. */
 function remake(): void {
   if (broken) return;
+  // When the last run failed there are no parts to change, so all of it is tried again.
+  if (!lastKey) {
+    grow(true);
+    return;
+  }
   turn++;
   prints = null;
   notice = 'waiting';
-  if (current && lastKey) ask({ type: 'make', id: request, turn, wish: wish() });
+  ask({ type: 'make', id: request, turn, wish: wish() });
 }
 
 type Made = Extract<GeneratorMessage, { type: 'made' }>;
@@ -417,7 +431,8 @@ for (const worker of [generator, physics])
 
 generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
   if (broken) return;
-  if (data.type === 'file' && data.what !== 'testpiece') exporting = false;
+  const answered = data.type === 'file' ? data.what === 'run' : data.type === 'missed';
+  if (answered || (data.type === 'failed' && data.what === 'file')) exporting = false;
   // A file that was asked for is saved, even if the page has moved on to another run.
   if (data.type === 'file') {
     const type = data.name.endsWith('.zip') ? 'application/zip' : 'model/3mf';
@@ -426,6 +441,11 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
   if (data.type === 'file' && data.what === 'testpiece') {
     say(() => t('savedPiece'));
     hint = true;
+    return;
+  }
+  if (data.type === 'failed' && data.what === 'file') {
+    console.error(data.message);
+    say(() => t('noFile'));
     return;
   }
   if (data.id !== request) return;
@@ -558,9 +578,16 @@ async function deliver(print: number | null): Promise<void> {
   exporting = true;
   // Whatever changes while the pictures are taken, the file is the run of this moment.
   const [id, now] = [request, turn];
-  const thumbnail = await stage.snapshot();
   const apart = arrange({ ...WHOLE, kind: 'apart', far: 0.75 }, bodies, prints, 0, []);
-  const picture = print === null ? stage.photo(1280, 960, apart) : undefined;
+  let thumbnail: Uint8Array = new Uint8Array();
+  let picture: string | undefined;
+  try {
+    thumbnail = await stage.snapshot();
+    if (print === null) picture = stage.photo(1280, 960, apart);
+  } catch (error) {
+    // The browser can take the GPU away. The files are complete without their pictures.
+    console.warn(error);
+  }
   const message: GeneratorRequest = {
     type: 'export',
     id,
@@ -572,9 +599,7 @@ async function deliver(print: number | null): Promise<void> {
   };
   ask(message, [thumbnail.buffer as ArrayBuffer]);
 }
-download.addEventListener('click', () =>
-  deliver(look.making.mode === 'parts' && (prints?.length ?? 0) > 1 ? null : 0),
-);
+download.addEventListener('click', () => deliver((prints?.length ?? 0) > 1 ? null : 0));
 workshop.onDownload = deliver;
 
 let drawing = false;
@@ -684,10 +709,11 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || about.open) return;
   const target = event.target as HTMLElement;
   if (event.key === 'Escape' && stage.isRiding) stage.endRide();
-  if (target === input || target === marble) return;
+  // Whatever takes letters or numbers itself keeps them.
+  if (target.closest('select, input:not([type=radio], [type=checkbox], [type=range])')) return;
   if (event.key === ' ') {
-    // On a button, the space bar presses it.
-    if (target.closest('button')) return;
+    // The space bar presses buttons and turns switches.
+    if (target.closest('button, [type=checkbox]')) return;
     event.preventDefault();
     play();
   } else if (event.key.length === 1) {
@@ -698,9 +724,15 @@ window.addEventListener('keydown', (event) => {
 });
 
 window.addEventListener('hashchange', () => {
+  const before = view;
   readAddress();
   poster.set(input.value.trim());
-  grow(true);
+  if (grow(true)) return;
+  // The same run in another look.
+  const next = view;
+  view = before;
+  workshop.onChange(look);
+  changeView(next);
 });
 
 function translate(): void {

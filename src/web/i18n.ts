@@ -34,6 +34,7 @@ const en = {
   after: 'Next',
   picture: 'Save picture',
   noPicture: 'The picture could not be saved.',
+  noFile: 'The file could not be made. Check your connection and try again.',
   workshop: 'Colours and parts',
   colours: 'Colours',
   count: 'Number of colours',
@@ -128,7 +129,7 @@ const en = {
   noWebgl: 'This browser cannot draw the run: it needs WebGL 2.',
   aboutTitle: 'A word, a run, a print',
   aboutText: [
-    'Your word is the seed. It decides every curve, spiral, funnel and step, so the same word always grows the same run, on every computer.',
+    'Your word is the seed. It decides every curve, spiral, funnel and step, so the same word always grows the same run, on every computer. Only the colours are left to chance: the die mixes new ones, and a link keeps them.',
     'The planner starts at the finish and builds the track upwards, piece by piece. When it paints itself into a corner, it takes pieces back and tries again.',
     'Larger runs have a switch: a small flipper on a pin sends the marbles left and right in turn. Every marble sets it for the next one.',
     'Then it is cut into parts, one print for each colour, so a single spool at a time is enough. Every part stands on its own feet, goes on from above and holds the next one between two guides. No surface leans out further than a printer can handle and every crossing is an arch, so nothing needs supports.',
@@ -171,6 +172,7 @@ const de: typeof en = {
   after: 'Weiter',
   picture: 'Bild speichern',
   noPicture: 'Das Bild ließ sich nicht speichern.',
+  noFile: 'Die Datei ließ sich nicht erstellen. Prüfe die Verbindung und versuch es noch einmal.',
   workshop: 'Farben und Teile',
   colours: 'Farben',
   count: 'Anzahl der Farben',
@@ -264,7 +266,7 @@ const de: typeof en = {
   noWebgl: 'Dieser Browser kann die Bahn nicht zeichnen: Er braucht WebGL 2.',
   aboutTitle: 'Ein Wort, eine Bahn, ein Druck',
   aboutText: [
-    'Dein Wort ist der Startwert. Es bestimmt jede Kurve, jede Spirale, jeden Trichter und jede Stufe. Dasselbe Wort ergibt deshalb immer dieselbe Bahn, auf jedem Rechner.',
+    'Dein Wort ist der Startwert. Es bestimmt jede Kurve, jede Spirale, jeden Trichter und jede Stufe. Dasselbe Wort ergibt deshalb immer dieselbe Bahn, auf jedem Rechner. Nur die Farben sind Zufall: Der Würfel mischt neue, und ein Link behält sie.',
     'Geplant wird vom Ziel aus nach oben, Stück für Stück. Steckt die Planung fest, nimmt sie Teile zurück und versucht es anders.',
     'Größere Bahnen haben eine Weiche: Ein kleiner Hebel auf einem Stift schickt die Murmeln abwechselnd nach links und rechts. Jede Murmel stellt ihn für die nächste um.',
     'Dann wird sie zerlegt, ein Druck für jede Farbe. So reicht immer eine einzige Spule. Jedes Teil steht auf eigenen Füßen, kommt von oben an seinen Platz und hält das nächste zwischen zwei Führungen. Keine Fläche hängt weiter über, als ein Drucker schafft, und jede Kreuzung ist ein Bogen. Stützen braucht also nichts davon.',
