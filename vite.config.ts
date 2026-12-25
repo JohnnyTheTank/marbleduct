@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
@@ -25,9 +26,61 @@ function streamRapier(): Plugin {
   };
 }
 
+/** Puts the licenses of everything that ends up in the page next to it, workers and fonts included. */
+function licenses(): Plugin {
+  const packages = [
+    'three',
+    'fflate',
+    'manifold-3d',
+    '@dimforge/rapier3d-compat',
+    '@fontsource-variable/anybody',
+    '@fontsource-variable/schibsted-grotesk',
+  ];
+  const read = (file: string) =>
+    readFileSync(new URL(`node_modules/${file}`, import.meta.url), 'utf8').trim();
+  return {
+    name: 'licenses',
+    apply: (_, { isSsrBuild }) => !isSsrBuild,
+    generateBundle() {
+      const texts = packages.map((name) => {
+        const { version, license } = JSON.parse(read(`${name}/package.json`));
+        return `${name} ${version} (${license})\n\n${read(`${name}/LICENSE`)}\n`;
+      });
+      const source = texts.join(`\n${'-'.repeat(80)}\n\n`);
+      this.emitFile({ type: 'asset', fileName: 'licenses.txt', source });
+    },
+  };
+}
+
+/** The picture for shared links. It needs a full address, so only a build that knows its own has one. */
+function linkPreview(site = process.env.SITE_URL): Plugin {
+  const url = (path: string) => new URL(path, `${site?.replace(/\/$/, '')}/`).href;
+  const tag = (name: string, content: string) => ({
+    tag: 'meta',
+    attrs: { [name.startsWith('og:') ? 'property' : 'name']: name, content },
+  });
+  return {
+    name: 'link-preview',
+    apply: (_, { isSsrBuild }) => !isSsrBuild && !!site,
+    generateBundle() {
+      const source = readFileSync(new URL('docs/social.png', import.meta.url));
+      this.emitFile({ type: 'asset', fileName: 'social.png', source });
+    },
+    transformIndexHtml: () => [
+      tag('og:type', 'website'),
+      tag('og:url', url('')),
+      tag('og:title', 'Marbleduct: type a word, print a marble run'),
+      tag('og:image', url('social.png')),
+      tag('og:image:width', '1280'),
+      tag('og:image:height', '640'),
+      tag('twitter:card', 'summary_large_image'),
+    ],
+  };
+}
+
 export default defineConfig(({ isSsrBuild }) => ({
   base: './',
-  plugins: [streamRapier()],
+  plugins: [streamRapier(), licenses(), linkPreview()],
   worker: { format: 'es', plugins: () => [streamRapier()] },
   build: { target: 'es2023', chunkSizeWarningLimit: 700, copyPublicDir: !isSsrBuild },
   optimizeDeps: { exclude: ['manifold-3d'] },
