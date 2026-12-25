@@ -94,6 +94,9 @@ These runs were sliced with Bambu Studio's standard profile, without a warning:
 | marbleduct   | medium             | A1      | 9 h 22 min  | 238 g    |
 | aqueduct     | large, two colours | A1      | 16 h 27 min | 395 g    |
 
+- **Print the test piece first.** It is the switch on its own, takes 1 h 25 min and 30 g, and shows whether the
+  flipper turns freely on your printer and whether your marbles fit. The page has it under "How it works", on the
+  command line it is `node dist-cli/cli.js --test-piece`.
 - **Two colours are optional.** The letters on the desk are a part of their own, so an AMS or a second
   extruder can print them in another colour. With one filament they come out raised.
 - **The small loose part is the flipper** of the switch. Put it on the pin where the track parts, with the
@@ -181,7 +184,7 @@ that is your finger.
 - **No run has been printed yet.** The slicer is happy, the simulation is happy, but friction, layer lines and
   stringing are guesses until somebody prints one. If you do, please open an issue, with a photo if you can.
 - **The flipper is the most delicate part.** Its hole is 0.4 mm wider than the pin all around. If your printer
-  runs tight, widen it with a drill bit.
+  runs tight, widen it with a drill bit. The [test piece](#print-it) tells you before a long night of printing.
 - **Marbles differ.** Measure yours. The runs tolerate 0.8 mm more or less in diameter.
 
 ## Prior art
