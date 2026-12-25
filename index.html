@@ -62,10 +62,21 @@
             <option value="18">18 mm</option>
           </select>
         </label>
+        <button type="button" id="workshop-open" aria-expanded="false" aria-controls="workshop">
+          <span class="dots" aria-hidden="true"></span><span data-t="workshop">Colours and parts</span>
+        </button>
         <button type="button" id="picture" disabled data-t="picture">Save picture</button>
         <button type="button" id="download" disabled data-t="download">Download 3MF</button>
       </div>
     </main>
+
+    <aside id="workshop" aria-labelledby="workshop-title" hidden>
+      <div class="top">
+        <h2 id="workshop-title" data-t="workshop">Colours and parts</h2>
+        <button type="button" class="shut link" data-t="close">Close</button>
+      </div>
+      <div class="benches"></div>
+    </aside>
 
     <dialog id="about" aria-labelledby="about-title">
       <form method="dialog"><button type="submit" data-t="close">Close</button></form>

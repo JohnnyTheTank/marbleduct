@@ -13,11 +13,11 @@ import type { TrackSpec } from './params.ts';
 import { FINISH_WALL, funnelSurface } from './planner.ts';
 import type { FunnelInfo, HelixInfo, Piece, Plan, Sample, SwitchInfo } from './types.ts';
 
-type V2 = [number, number];
+export type V2 = [number, number];
 type V3 = [number, number, number];
 
 export const FOOT = 1.6;
-const FOOT_HALF = 6.5;
+export const FOOT_HALF = 6.5;
 /** Spacing and storey height of the arcades. */
 const ARCH_PITCH = 26;
 const STOREY = 46;
@@ -49,8 +49,14 @@ export function toMesh(m: Manifold): MeshData {
   return { positions, indices: new Uint32Array(mesh.triVerts) };
 }
 
+export function fromMesh(k: ManifoldToplevel, mesh: MeshData): Manifold {
+  return new k.Manifold(
+    new k.Mesh({ numProp: 3, vertProperties: mesh.positions, triVerts: mesh.indices }),
+  );
+}
+
 /** Collects everything the kernel allocates, so that it can be freed in one go. */
-class Arena {
+export class Arena {
   // A set, because the union of a single part is that part itself.
   private readonly items = new Set<Manifold>();
   keep(m: Manifold): Manifold {
@@ -66,13 +72,19 @@ class Arena {
 /** Neighbouring sweeps overlap by this much: faces that merely touch can leave a skin behind. */
 const OVERLAP = 0.3;
 
-/** Sweeps a convex profile, given counter-clockwise in (left, up), along the samples. */
-function sweep(k: ManifoldToplevel, line: Sample[], profile: (p: Sample) => V2[]): Manifold {
-  const samples = [
-    extend(line[1], line[0]),
-    ...line,
-    extend(line[line.length - 2], line[line.length - 1]),
-  ];
+/**
+ * Sweeps a convex profile, given counter-clockwise in (left, up), along the samples. `exact` ends it
+ * at the first and the last one instead of a little beyond.
+ */
+export function sweep(
+  k: ManifoldToplevel,
+  line: Sample[],
+  profile: (p: Sample) => V2[],
+  exact = false,
+): Manifold {
+  const samples = exact
+    ? line
+    : [extend(line[1], line[0]), ...line, extend(line[line.length - 2], line[line.length - 1])];
   const rings = samples.map(profile);
   const m = rings[0].length;
   const verts = new Float32Array(samples.length * m * 3);

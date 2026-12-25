@@ -1,6 +1,7 @@
 import type { PrintEstimate } from '../core/estimate.ts';
 import type { MeshData } from '../core/geometry.ts';
 import type { SizeId } from '../core/params.ts';
+import type { ZoneKind } from '../core/split.ts';
 import type { TrialId } from '../core/stress.ts';
 import type { PieceKind, Start, SwitchInfo } from '../core/types.ts';
 import type { RenderMesh, SkyVolume } from './bake.ts';
@@ -48,6 +49,10 @@ export interface RunSummary {
   missing: string[];
   /** Switches, each with a flipper. */
   forks: SwitchInfo[];
+  /** What the run is made of, in the order in which it is put together. */
+  zones: ZoneKind[];
+  /** Whether the desk carries letters. */
+  letters: boolean;
 }
 
 export interface TrialSummary {

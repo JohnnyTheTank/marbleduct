@@ -4,6 +4,8 @@
  * write into, so a frame costs the same with one marble or with a hundred.
  */
 
+import { SLOTS } from '../core/paint.ts';
+
 const LIGHT = /* glsl */ `
 uniform sampler3D sky;
 uniform vec3 skyMin;
@@ -43,36 +45,42 @@ float sunAt(vec3 p) {
 `;
 
 export const runVertex = /* glsl */ `
+uniform vec3 tints[${SLOTS}];
 in vec4 facing;
 out vec3 vWorld;
 out vec3 vNormal;
-flat out float vPart;
+uniform int lit;
+flat out vec3 vTint;
+/** 2 stands out, 0 steps back, 1 is as always. */
+flat out float vLit;
 void main() {
   vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
   vNormal = mat3(modelMatrix) * facing.xyz;
-  vPart = facing.w;
+  // Normalized bytes: 127 is 1.
+  int slot = int(facing.w * 127.0 + 0.5);
+  vTint = tints[slot];
+  vLit = lit < 0 ? 1.0 : lit == slot ? 2.0 : 0.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
 
 export const runFragment = /* glsl */ `
 ${LIGHT}
-uniform vec3 runColor;
-uniform vec3 signColor;
 uniform float layerHeight;
 #ifdef GROW
 uniform float growTo;
 #endif
 in vec3 vWorld;
 in vec3 vNormal;
-flat in float vPart;
+flat in vec3 vTint;
+flat in float vLit;
 out vec4 outColor;
 
 void main() {
   #ifdef GROW
   if (vWorld.z > growTo) discard;
   #endif
-  vec3 baseColor = vPart > 0.5 ? signColor : runColor;
+  vec3 baseColor = mix(mix(vTint, groundColor, 0.55), vTint, min(vLit, 1.0));
   vec3 toEye = normalize(cameraPosition - vWorld);
   vec3 n = normalize(vNormal);
 

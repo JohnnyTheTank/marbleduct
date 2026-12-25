@@ -2,8 +2,12 @@ import kernelUrl from 'manifold-3d/manifold.wasm?url';
 import { estimatePrint } from '../core/estimate.ts';
 import { exportParts, to3mf } from '../core/export.ts';
 import { generate, type MarbleRun, NoRunError } from '../core/generate.ts';
+import type { MeshData } from '../core/geometry.ts';
+import { loadKernel } from '../core/kernel.ts';
 import { fileName } from '../core/names.ts';
+import { FLIPPER, LETTERS } from '../core/paint.ts';
 import { missingLetters } from '../core/sign.ts';
+import { shareOut, zonesOf } from '../core/split.ts';
 import { testPiece, testPieceInfo } from '../core/testpiece.ts';
 import { bakeSky, shade } from './bake.ts';
 import type {
@@ -69,6 +73,7 @@ async function work(): Promise<void> {
     // A newer word makes this one pointless; messages only get in between two stages.
     const yieldToMessages = () => new Promise((resolve) => setTimeout(resolve, 0));
     try {
+      const kernel = await loadKernel(kernelUrl);
       const run = await generate(word, {
         size,
         marble,
@@ -97,8 +102,12 @@ async function work(): Promise<void> {
           }
           if (stage.id === 'built') {
             const { plan, solid, parts } = stage;
-            const render = shade([parts.run, parts.letters]);
-            const flipper = parts.flipper && shade([null, parts.flipper.mesh]);
+            const zones = zonesOf(plan);
+            const shares = shareOut(kernel, plan, zones, parts.run);
+            const painted = shares.map((mesh, i): [MeshData, number] => [mesh, i]);
+            if (parts.letters) painted.push([parts.letters, LETTERS]);
+            const render = shade(painted);
+            const flipper = parts.flipper && shade([[parts.flipper.mesh, FLIPPER]]);
             const sky = bakeSky(solid.mesh, solid.min, solid.max);
             send(
               {
@@ -118,6 +127,8 @@ async function work(): Promise<void> {
                   finish: plan.finish,
                   missing: missingLetters(word),
                   forks: plan.pieces.flatMap((p) => p.fork ?? []),
+                  zones: zones.map((z) => z.kind),
+                  letters: parts.letters !== null,
                 },
                 mesh: parts.run,
                 render,

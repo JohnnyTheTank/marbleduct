@@ -1,9 +1,11 @@
 import './style.css';
+import { FLIPPER, LETTERS, paint as shareColours } from '../core/paint.ts';
 import type { SizeId } from '../core/params.ts';
 import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
 import { aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
-import { type Palette, paletteFor } from './palettes.ts';
+import { type Look, PLAIN, readLook, spoolsOf, writeLook } from './look.ts';
+import { type Palette, pageFor, paletteFor } from './palettes.ts';
 import { drawPicture } from './picture.ts';
 import { Poster } from './poster.ts';
 import type {
@@ -16,6 +18,7 @@ import type {
 import { Sound } from './sound.ts';
 import { Stage } from './stage.ts';
 import { surprise } from './words.ts';
+import { partsOf, Workshop } from './workshop.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = $<HTMLInputElement>('input');
@@ -42,6 +45,7 @@ try {
   throw error;
 }
 const poster = new Poster($('word'));
+const workshop = new Workshop($('workshop'));
 const sound = new Sound();
 const generator = new Worker(new URL('./generator.worker.ts', import.meta.url), { type: 'module' });
 const physics = new Worker(new URL('./physics.worker.ts', import.meta.url), { type: 'module' });
@@ -51,6 +55,9 @@ const tell = (message: PhysicsRequest) => physics.postMessage(message);
 
 let request = 0;
 let palette: Palette = paletteFor(FIRST_WORD);
+let look: Look = PLAIN;
+/** The colour of every slot of the run on the page. */
+let tints: string[] = [];
 let current: RunSummary | null = null;
 let firstTime = 0;
 let trials = 0;
@@ -85,17 +92,26 @@ function readAddress(): void {
   if (![...sizes].some((r) => r.checked)) sizes[1].checked = true;
   const d = hash.get('d') ?? '16';
   marble.value = [...marble.options].some((o) => o.value === d) ? d : '16';
+  look = readLook(hash);
 }
 
 function writeAddress(): void {
   const { word, size, marble: d } = settings();
   const hash = new URLSearchParams({ w: word, s: size });
   if (d !== 16) hash.set('d', String(d));
+  writeLook(look, hash);
   history.replaceState(null, '', `#${hash}`);
 }
 
+/** The word whose colours are on the page. */
+let painted = FIRST_WORD;
+
 function paint(word: string): void {
-  palette = paletteFor(word);
+  painted = word;
+  // Chosen spools stay whatever the word is, and the page makes room for them.
+  const spools = spoolsOf(look, paletteFor(word));
+  const hexes = spools.map((s) => s.hex);
+  palette = look.spools ? pageFor(word, hexes) : paletteFor(word);
   const style = document.documentElement.style;
   style.setProperty('--ground', palette.ground);
   style.setProperty('--word', palette.word);
@@ -105,6 +121,27 @@ function paint(word: string): void {
   style.setProperty('--ribbon', palette.marbles[0][1]);
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', palette.ground);
   stage.setPalette(palette);
+  document.querySelector('#workshop-open .dots')?.replaceChildren(
+    ...hexes.map((hex) => {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.style.setProperty('--dot', hex);
+      return dot;
+    }),
+  );
+  colour();
+}
+
+/** Shares the colours out to the parts of the run. */
+function colour(): void {
+  const spools = spoolsOf(look, paletteFor(painted));
+  const hexes = spools.map((s) => s.hex);
+  const zones = current?.zones ?? [];
+  const numbers = shareColours(zones, hexes, look.scheme, normalizeSeed(painted), look.overrides);
+  tints = numbers.map((n) => hexes[n]);
+  stage.setTints(tints);
+  const extras = { letters: current?.letters ?? false, flipper: (current?.forks.length ?? 0) > 0 };
+  workshop.show({ look, spools, parts: partsOf(zones, extras, numbers) });
 }
 
 function setPlayable(on: boolean): void {
@@ -149,6 +186,8 @@ function grow(): void {
   if (broken || !normalizeSeed(word)) return;
   const key = `${word}/${size}/${d}`;
   if (key === lastKey) return;
+  // Parts that were painted by hand belong to the run they were painted on.
+  if (lastKey) look = { ...look, overrides: {} };
   lastKey = key;
   request++;
   hint = false;
@@ -227,6 +266,7 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       break;
     case 'built':
       current = data.run;
+      colour();
       stage.showRun({ mesh: data.render, flipper: data.flipper, sky: data.sky, run: data.run });
       tell({ type: 'load', mesh: data.mesh, run: data.run });
       physicsRun++;
@@ -306,7 +346,7 @@ download.addEventListener('click', async () => {
   exporting = true;
   // Whatever changes while the picture is taken, the file is the run of this moment.
   const id = request;
-  const colors: [string, string] = [palette.run, palette.sign];
+  const colors: [string, string] = [tints[0], tints[LETTERS]];
   const thumbnail = await stage.snapshot();
   ask({ type: 'export', id, colors, thumbnail }, [thumbnail.buffer as ArrayBuffer]);
 });
@@ -330,9 +370,26 @@ picture.addEventListener('click', async () => {
 
 $('test-piece').addEventListener('click', () => {
   const { marble: d } = settings();
-  ask({ type: 'testpiece', id: request, marble: d, color: palette.run });
+  ask({ type: 'testpiece', id: request, marble: d, color: tints[FLIPPER] });
   about.close();
 });
+
+workshop.onChange = (next) => {
+  look = next;
+  writeAddress();
+  paint(painted);
+};
+workshop.onPoint = (slot) => stage.highlight(slot);
+workshop.onToggle = (open) => {
+  $('workshop-open').setAttribute('aria-expanded', String(open));
+  document.body.classList.toggle('working', open);
+  layout();
+  if (!open) $('workshop-open').focus({ preventScroll: true });
+};
+$('workshop-open').addEventListener('click', () => workshop.toggle());
+stage.onPick = (slot) => {
+  if (workshop.isOpen) workshop.pick(slot);
+};
 
 $('sound').addEventListener('click', async ({ currentTarget }) => {
   const button = currentTarget as HTMLElement;
@@ -412,6 +469,7 @@ function translate(): void {
     }),
   );
   status.textContent = state();
+  if (current) colour();
 }
 $('language').addEventListener('click', () => {
   setLanguage(language() === 'de' ? 'en' : 'de');
@@ -432,8 +490,13 @@ function layout(): void {
   const wide = window.innerWidth > 1080;
   const top = header.offsetHeight * 0.7;
   const beside = sideways.matches;
-  const right = beside ? main.offsetWidth : 0;
-  const bottom = beside ? 0 : main.offsetHeight * (wide ? 0.86 : 1.02);
+  const panel = $('workshop');
+  // The panel stands beside the run, on phones below it.
+  const below = panel.offsetWidth > window.innerWidth * 0.9;
+  const right = Math.max(beside ? main.offsetWidth : 0, below ? 0 : panel.offsetWidth);
+  const covered = below ? panel.offsetHeight : 0;
+  document.documentElement.style.setProperty('--panel', `${below ? 0 : panel.offsetWidth}px`);
+  const bottom = beside ? 0 : Math.max(covered, main.offsetHeight * (wide ? 0.86 : 1.02));
   stage.resize(window.innerWidth, window.innerHeight, { top, bottom, left: 0, right });
   document.documentElement.style.setProperty('--top', `${top}px`);
   document.documentElement.style.setProperty('--bottom', `${bottom}px`);

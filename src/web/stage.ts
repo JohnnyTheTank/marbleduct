@@ -20,16 +20,19 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
+  Raycaster,
   RedFormat,
   Scene,
   ShaderMaterial,
   SphereGeometry,
   UnsignedByteType,
+  Vector2,
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { SLOTS } from '../core/paint.ts';
 import type { RenderMesh, SkyVolume } from './bake.ts';
 import { Pace } from './pace.ts';
 import type { Palette } from './palettes.ts';
@@ -133,6 +136,9 @@ export class Stage {
   /** Shift of the picture, in halves of the window's height. */
   private lift = 0;
   private near = false;
+  private readonly raycaster = new Raycaster();
+  /** A click on a part of the run, with the slot of its colour. */
+  onPick: ((slot: number) => void) | null = null;
   /** Tells whether the run reaches behind the controls. */
   onNear: ((near: boolean) => void) | null = null;
   private summary: RunSummary | null = null;
@@ -146,6 +152,7 @@ export class Stage {
 
   private frames: PhysicsFrame[] = [];
   private palette: Palette | null = null;
+  private tints: readonly string[] = [];
   private readonly glass = new Float32Array(9);
   private readonly ribbon = new Float32Array(9);
 
@@ -227,8 +234,8 @@ export class Stage {
       sunDir: { value: SUN },
       sunTexel: { value: 1 / SUN_MAP },
       groundColor: { value: new Color() },
-      runColor: { value: new Color() },
-      signColor: { value: new Color() },
+      lit: { value: -1 },
+      tints: { value: Array.from({ length: SLOTS }, () => new Color()) },
       layerHeight: { value: 0.32 },
       growTo: { value: 0 },
       strength: { value: 1 },
@@ -294,6 +301,17 @@ export class Stage {
     this.controls.addEventListener('end', () => {
       this.touched = performance.now();
     });
+    // A click stays where it is, everything else turns the run.
+    let pressed: { x: number; y: number; at: number } | null = null;
+    canvas.addEventListener('pointerdown', (event) => {
+      pressed = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    });
+    canvas.addEventListener('pointerup', (event) => {
+      if (!pressed || !this.onPick || event.timeStamp - pressed.at > 500) return;
+      if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 6) return;
+      const slot = this.slotAt(event.clientX, event.clientY);
+      if (slot !== null) this.onPick(slot);
+    });
     // The shaders read the shadow map from the first frame on, so it has to exist by then.
     this.renderer.setRenderTarget(this.sunTarget);
     this.renderer.clear();
@@ -310,14 +328,35 @@ export class Stage {
       color.set(glass).toArray(this.glass, i * 3);
       color.set(ribbon).toArray(this.ribbon, i * 3);
     });
-    if (!this.run.visible || this.growing === 'down') return;
-    this.paintRun();
+  }
+
+  /** The colour of every slot. A run that is still sinking into the ground keeps its old ones. */
+  setTints(hexes: readonly string[]): void {
+    this.tints = hexes;
+    if (this.run.visible && this.growing !== 'down') this.paintRun();
+  }
+
+  /** Lets one slot stand out from the others. */
+  highlight(slot: number | null): void {
+    this.shared.lit.value = slot ?? -1;
+  }
+
+  /** The slot of the part under a point of the window, if there is one. */
+  private slotAt(x: number, y: number): number | null {
+    if (!this.run.visible || this.growing) return null;
+    const point = new Vector2((x / this.width) * 2 - 1, 1 - (y / this.height) * 2);
+    this.raycaster.setFromCamera(point, this.view);
+    const [hit] = this.raycaster.intersectObjects([this.run, this.flipper], false);
+    if (!hit?.face) return null;
+    const facing = (hit.object as Mesh).geometry.getAttribute('facing') as BufferAttribute;
+    return facing.array[hit.face.a * 4 + 3];
   }
 
   private paintRun(): void {
-    if (!this.palette) return;
-    (this.shared.runColor.value as Color).set(this.palette.run);
-    (this.shared.signColor.value as Color).set(this.palette.sign);
+    const colors = this.shared.tints.value as Color[];
+    this.tints.forEach((hex, i) => {
+      colors[i].set(hex);
+    });
   }
 
   resize(width: number, height: number, insets = this.insets): void {
@@ -645,7 +684,7 @@ export class Stage {
     const step = Math.max(1, Math.ceil(n / MAX_DOTS));
     const shown = Math.min(n, this.calm ? n : (this.pathAge / 0.55) * n);
     const { offset, turn, glass, ribbon } = this.dots;
-    const color = new Color(this.palette.run);
+    const color = new Color(this.tints[0]);
     let count = 0;
     for (let i = 0; i < shown && count < MAX_DOTS; i += step) {
       const pop = Math.min(1, (shown - i) / 24);

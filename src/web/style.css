@@ -524,6 +524,255 @@ dialog p {
   line-height: 1.5;
 }
 
+/* Colours and parts: a panel beside the run, on phones below it. */
+#workshop {
+  position: fixed;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: 23rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+#workshop[hidden] {
+  display: none;
+}
+
+#workshop :focus-visible {
+  outline-color: var(--paper);
+}
+
+#workshop .top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: calc(var(--pad) * 0.8) 1.5rem 0.9rem;
+}
+
+#workshop h2 {
+  font-family: "Anybody Variable", sans-serif;
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 1.1;
+}
+
+#workshop h3 {
+  margin-bottom: 0.4rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.link {
+  padding: 0.4rem 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+}
+
+.benches {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 2rem;
+  padding: 0.6rem 1.5rem max(2rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.benches ul {
+  padding: 0;
+  list-style: none;
+}
+
+.hint {
+  font-size: 0.9rem;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.counts {
+  gap: 0;
+  justify-content: space-between;
+}
+
+.counts label {
+  min-width: 1.9rem;
+  text-align: center;
+}
+
+.spools {
+  margin: 0.5rem 0 0.6rem;
+}
+
+.spools li > button {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+  padding: 0.45rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.spools .name {
+  flex: 1;
+  font-weight: 600;
+}
+
+.spools .code {
+  font-variant-numeric: tabular-nums;
+}
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 0.1rem;
+  padding: 0.3rem 0 0.8rem;
+}
+
+.shelf button {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.shelf button[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px currentColor;
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+#workshop select option {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.parts {
+  margin-top: 0.5rem;
+}
+
+.parts fieldset {
+  position: relative;
+  align-items: center;
+  gap: 0;
+  min-height: 2.5rem;
+  margin: 0 -0.6rem;
+  padding: 0 0.6rem;
+  border-radius: 0.5rem;
+}
+
+.parts fieldset:hover,
+.parts .picked {
+  background: color-mix(in srgb, var(--paper) 14%, transparent);
+}
+
+.parts legend {
+  position: static;
+  float: left;
+  flex: 1;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+
+.parts label {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 2.25rem;
+  padding: 0;
+}
+
+.parts .dot {
+  width: 1.1rem;
+  height: 1.1rem;
+  padding: 0;
+  border: 0;
+}
+
+.parts input:checked + .dot {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.parts input:focus-visible + .dot {
+  outline: 3px dashed currentColor;
+  outline-offset: 4px;
+}
+
+#workshop-open {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+}
+
+.dots {
+  display: flex;
+}
+
+.dots .dot {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.dots .dot + .dot {
+  margin-left: -0.45rem;
+}
+
+.working main {
+  right: var(--panel, 0);
+}
+
+.working header {
+  right: var(--panel, 0);
+}
+
+.working .take {
+  display: none;
+}
+
+@media (min-width: 1081px) {
+  .working main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@media (max-width: 760px) {
+  #workshop {
+    inset: auto 0 0;
+    width: 100%;
+    height: 52dvh;
+  }
+}
+
 noscript {
   position: fixed;
   inset: 40% 0 auto;
