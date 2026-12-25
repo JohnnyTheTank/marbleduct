@@ -52,12 +52,12 @@ const joinRadius = (t: TrackSpec) => 40 * scale(t);
 const SLIDE = { length: 28, drop: 8 };
 /** Height above the end of the slide, at a distance from the fork. */
 const lift = (t: TrackSpec, d: number) =>
-  SLIDE.drop * scale(t) * clamp(1 - d / (SLIDE.length * scale(t)), 0, 1);
+  SLIDE.drop * Math.max(1, scale(t)) * clamp(1 - d / (SLIDE.length * scale(t)), 0, 1);
 
 export function flipperSpec(t: TrackSpec): FlipperSpec {
   const f = scale(t);
   const r = forkRadius(t);
-  const hub = 3.6;
+  const hub = 3.6 - 2.4 * Math.max(0, 1 - f);
   // Distance between pin and centre line where the marble passes the hub.
   const pass = t.ball + hub + f;
   const setback = Math.sqrt((r + pass) ** 2 - r ** 2);
@@ -70,8 +70,8 @@ export function flipperSpec(t: TrackSpec): FlipperSpec {
     swing: 32 * DEG,
     spread: 96 * DEG,
     hub,
-    bore: 2.2,
-    pin: 1.8,
+    bore: hub - 1.2,
+    pin: hub - 1.6,
     bottom: -2.5,
     under: rise - 2.5,
     top: rise + t.rc * 0.68,

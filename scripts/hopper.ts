@@ -63,6 +63,7 @@ for (const count of (process.env.COUNTS ?? '1,2,3,5').split(',').map(Number)) {
       marble: track.ball * 2,
       start: plan.start,
       finish: plan.finish,
+      forks: [],
     });
     const side = track.ball + 0.3;
     for (let i = 0; i < count; i += 2) {

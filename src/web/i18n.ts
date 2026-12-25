@@ -26,7 +26,10 @@ const en = {
   test_small: 'a marble that is too small',
   test_large: 'a marble that is too large',
   test_pair: 'two at the same time',
-  rejected: 'A test marble got lost. Planning another run',
+  rejected: 'This plan did not pass. Planning another run',
+  saved: 'Saved. It prints without supports.',
+  savedFlipper:
+    'Saved. The small loose part is the flipper: put it on the pin where the track parts, tongue uphill.',
   ready:
     '{length} m of track, {size} mm, {volume} cm³. All {marbles} test marbles arrived, the first after {time} s.',
   failed: 'No run found for this word. Try another one or a larger size.',
@@ -35,6 +38,7 @@ const en = {
   aboutText: [
     'Your word is the seed. It decides every curve, spiral, funnel and step, so the same word always grows the same run, on every computer.',
     'The planner starts at the finish and builds the track upwards, piece by piece. When it paints itself into a corner, it takes pieces back and tries again.',
+    'Larger runs have a switch: a small flipper on a pin sends the marbles left and right in turn. Every marble sets it for the next one.',
     'The whole run is one watertight solid. No surface leans out further than a printer can handle and every crossing is an arch, so it prints without supports.',
     'Before you see it finished, nine test marbles have rolled through the exact shape in the file: off-centre, on rough and slippery plastic, bouncy, too small, too large, and two at the same time. If one of them gets lost, the run is thrown away.',
     'Print it with 0.2 mm layers, two walls and 15 % infill. Small fits a 180 mm bed, the other two need 256 mm. Then drop a glass marble into the hopper.',
@@ -67,7 +71,10 @@ const de: typeof en = {
   test_small: 'eine zu kleine Murmel',
   test_large: 'eine zu große Murmel',
   test_pair: 'zwei auf einmal',
-  rejected: 'Eine Testmurmel ging verloren. Plane eine neue Bahn',
+  rejected: 'Dieser Plan hat nicht bestanden. Plane eine neue Bahn',
+  saved: 'Gespeichert. Die Bahn druckt ohne Stützen.',
+  savedFlipper:
+    'Gespeichert. Das kleine lose Teil ist der Weichenhebel: Steck ihn auf den Stift an der Gabelung, Zunge bergauf.',
   ready:
     '{length} m Strecke, {size} mm, {volume} cm³. Alle {marbles} Testmurmeln kamen an, die erste nach {time} s.',
   failed: 'Für dieses Wort fand sich keine Bahn. Nimm ein anderes oder eine größere Größe.',
@@ -76,6 +83,7 @@ const de: typeof en = {
   aboutText: [
     'Dein Wort ist der Startwert. Es bestimmt jede Kurve, jede Spirale, jeden Trichter und jede Stufe. Dasselbe Wort ergibt deshalb immer dieselbe Bahn, auf jedem Rechner.',
     'Geplant wird vom Ziel aus nach oben, Stück für Stück. Steckt die Planung fest, nimmt sie Teile zurück und versucht es anders.',
+    'Größere Bahnen haben eine Weiche: Ein kleiner Hebel auf einem Stift schickt die Murmeln abwechselnd nach links und rechts. Jede Murmel stellt ihn für die nächste um.',
     'Die ganze Bahn ist ein einziger geschlossener Körper. Keine Fläche hängt weiter über, als ein Drucker schafft, und jede Kreuzung ist ein Bogen. So druckt sie ohne Stützen.',
     'Bevor du sie fertig siehst, sind neun Testmurmeln durch genau die Form in der Datei gerollt: schräg eingeworfen, auf rauem und glattem Kunststoff, federnd, zu klein, zu groß und zwei auf einmal. Geht eine verloren, wird die Bahn verworfen.',
     'Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung. Klein passt auf ein 180-mm-Bett, die anderen beiden brauchen 256 mm. Dann wirf eine Glasmurmel in den Trichter.',

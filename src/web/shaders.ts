@@ -48,10 +48,10 @@ out vec3 vWorld;
 out vec3 vNormal;
 flat out float vPart;
 void main() {
-  vWorld = position;
-  vNormal = facing.xyz;
+  vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+  vNormal = mat3(modelMatrix) * facing.xyz;
   vPart = facing.w;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
 

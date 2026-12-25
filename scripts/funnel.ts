@@ -28,6 +28,7 @@ for (const count of [1, 2, 3, 4]) {
       marble: track.ball * 2,
       start: plan.start,
       finish: plan.finish,
+      forks: [],
     });
     const turn = n % 8 < 4 ? 1 : -1;
     const first = rng.range(0, 6.283);

@@ -15,13 +15,25 @@ export function exportParts(word: string, parts: Parts, colors: [string, string]
   if (parts.letters) out.push({ name: `Letters "${word}"`, mesh: parts.letters, color: colors[1] });
   if (parts.flipper) {
     const { mesh, at } = parts.flipper;
-    out.push({ name: 'Flipper, goes onto the pin', mesh: shift(mesh, ...at), color: colors[1] });
+    out.push({ name: 'Flipper, goes onto the pin', mesh: layDown(mesh, at), color: colors[1] });
   }
   return out;
 }
 
-function shift(mesh: MeshData, x: number, y: number): MeshData {
-  const positions = mesh.positions.map((v, i) => v + (i % 3 === 0 ? x : i % 3 === 1 ? y : 0));
+/** Turns a part over, so that its flat top lies on the bed, with its middle at the given spot. */
+function layDown(mesh: MeshData, [x, y]: [number, number]): MeshData {
+  const positions = mesh.positions.slice();
+  const min = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  const max = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  positions.forEach((v, i) => {
+    if (i % 3 < 2) min[i % 3] = Math.min(min[i % 3], v);
+    max[i % 3] = Math.max(max[i % 3], v);
+  });
+  for (let i = 0; i < positions.length; i += 3) {
+    positions[i] += x - (min[0] + max[0]) / 2;
+    positions[i + 1] = y - (positions[i + 1] - (min[1] + max[1]) / 2);
+    positions[i + 2] = max[2] - positions[i + 2];
+  }
   return { positions, indices: mesh.indices };
 }
 

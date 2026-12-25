@@ -147,7 +147,7 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       break;
     case 'built':
       current = data.run;
-      stage.showRun(data.render, data.sky, data.run);
+      stage.showRun({ mesh: data.render, flipper: data.flipper, sky: data.sky, run: data.run });
       tell({ type: 'load', mesh: data.mesh, run: data.run });
       physicsRun++;
       break;
@@ -177,6 +177,7 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       download.disabled = !playable;
+      say(() => t(current?.forks.length ? 'savedFlipper' : 'saved'));
       break;
     }
     case 'failed':

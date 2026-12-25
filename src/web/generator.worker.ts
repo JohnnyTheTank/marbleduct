@@ -79,6 +79,7 @@ async function work(): Promise<void> {
           if (stage.id === 'built') {
             const { plan, solid, parts } = stage;
             const render = shade([parts.run, parts.letters]);
+            const flipper = parts.flipper && shade([null, parts.flipper.mesh]);
             const sky = bakeSky(solid.mesh, solid.min, solid.max);
             send(
               {
@@ -96,12 +97,19 @@ async function work(): Promise<void> {
                   volume: solid.volume,
                   start: plan.start,
                   finish: plan.finish,
+                  forks: plan.pieces.flatMap((p) => p.fork ?? []),
                 },
                 mesh: parts.run,
                 render,
+                flipper,
                 sky,
               },
-              [render.positions.buffer, render.normals.buffer, sky.data.buffer],
+              [
+                render.positions.buffer,
+                render.normals.buffer,
+                sky.data.buffer,
+                ...(flipper ? [flipper.positions.buffer, flipper.normals.buffer] : []),
+              ],
             );
           }
           if (stage.id === 'trial') {

@@ -1,7 +1,7 @@
 import type { MeshData } from '../core/geometry.ts';
 import type { SizeId } from '../core/params.ts';
 import type { TrialId } from '../core/stress.ts';
-import type { PieceKind, Start } from '../core/types.ts';
+import type { PieceKind, Start, SwitchInfo } from '../core/types.ts';
 import type { RenderMesh, SkyVolume } from './bake.ts';
 
 export type GeneratorRequest = GenerateRequest | ExportRequest;
@@ -35,6 +35,8 @@ export interface RunSummary {
   volume: number;
   start: Start;
   finish: { x: number; y: number; r: number };
+  /** Switches, each with a flipper. */
+  forks: SwitchInfo[];
 }
 
 export interface TrialSummary {
@@ -51,6 +53,7 @@ export type GeneratorMessage =
       run: RunSummary;
       mesh: MeshData;
       render: RenderMesh;
+      flipper: RenderMesh | null;
       sky: SkyVolume;
     }
   | { type: 'trial'; id: number; trial: TrialSummary }
@@ -73,6 +76,8 @@ export interface PhysicsFrame {
   at: number;
   count: number;
   data: Float32Array;
+  /** Direction of every flipper in radians. */
+  turns: number[];
 }
 
 export interface PhysicsMessage {

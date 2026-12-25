@@ -1,5 +1,5 @@
 /** From a word to a run that is planned, built, checked for printing and proven by simulation. */
-import { buildFlipper, flipperSpec } from './flipper.ts';
+import { buildFlipper } from './flipper.ts';
 import { buildRun, describe, type MeshData, type Solid, toMesh } from './geometry.ts';
 import { loadKernel } from './kernel.ts';
 import { SIZES, type SizeId, trackSpec } from './params.ts';
@@ -29,7 +29,7 @@ export class CancelledError extends Error {}
 export interface Parts {
   run: MeshData;
   letters: MeshData | null;
-  /** Its pin's hole is at the origin; `at` is its place on the bed. */
+  /** In place, around the origin; `at` is where the middle of it goes on the bed, upside down. */
   flipper: { mesh: MeshData; at: [number, number] } | null;
 }
 
@@ -99,16 +99,17 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
       continue;
     }
     if (plan.pieces.some((p) => p.fork)) {
-      const { tongue, arm } = flipperSpec(track);
-      const at = park(solid.mesh, SIZES[size].footprint, tongue + arm);
+      const flipper = buildFlipper(k, track);
+      const { min, max } = flipper.boundingBox();
+      const mesh = toMesh(flipper);
+      flipper.delete();
+      const room = Math.max(max[0] - min[0], max[1] - min[1]);
+      const at = park(solid.mesh, SIZES[size].footprint, room);
       if (!at) {
         onStage?.({ id: 'rejected', reason: 'crowded' });
         continue;
       }
-      const flipper = buildFlipper(k, track);
-      // The pin is not in the middle of the part.
-      parts.flipper = { mesh: toMesh(flipper), at: [at[0] + (tongue - arm * 0.4) / 2, at[1]] };
-      flipper.delete();
+      parts.flipper = { mesh, at };
     }
     onStage?.({ id: 'built', plan, solid, parts });
 

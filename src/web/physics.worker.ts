@@ -13,6 +13,8 @@ let crowd: Crowd | null = null;
 let generation = 0;
 let paused = false;
 let clock = 0;
+/** Lane every flipper leaves open, to hear it turn. */
+let open: number[] = [];
 /** Velocities of the frame before, to notice hits. */
 const before = new Map<number, [number, number, number]>();
 
@@ -26,6 +28,7 @@ self.onmessage = async ({ data }: MessageEvent<PhysicsRequest>) => {
       crowd = new Crowd(data.mesh, data.run);
       generation++;
       before.clear();
+      open = [];
       clock = now();
       break;
     case 'drop':
@@ -78,7 +81,16 @@ function advance(crowd: Crowd, hits: number[]): PhysicsFrame {
     data.set([m.id, m.x, m.y, m.z, q.x, q.y, q.z, q.w, size], o);
     o += STRIDE;
   }
-  return { at: 0, count: o / STRIDE, data: data.slice(0, o) };
+  const turns = crowd.world.flippers.map((f) => {
+    const q = f.rotation();
+    return 2 * Math.atan2(q.z, q.w);
+  });
+  turns.forEach((turn, i) => {
+    const side = Math.sign(Math.sin(turn - crowd.course.forks[i].h));
+    if (open[i] && side && side !== open[i]) hits.push(0.5);
+    open[i] = side || open[i];
+  });
+  return { at: 0, count: o / STRIDE, data: data.slice(0, o), turns };
 }
 
 setInterval(() => {

@@ -10,7 +10,7 @@ export interface Course {
   start: Start;
   finish: { x: number; y: number; r: number };
   /** Switches with a flipper. */
-  forks?: SwitchInfo[];
+  forks: SwitchInfo[];
 }
 
 export interface Rolling {
@@ -44,14 +44,14 @@ export class Crowd {
   every = 0.35;
   /** Keep the hopper from overflowing. */
   polite = true;
-  private readonly course: Course;
+  readonly course: Course;
   private sinceDrop = Number.POSITIVE_INFINITY;
   private nextId = 0;
 
   constructor(mesh: MeshData, course: Course, surface?: Surface) {
     this.world = new MarbleWorld(mesh, surface);
     this.course = course;
-    for (const fork of course.forks ?? []) this.world.addFlipper(fork, trackSpec(course.marble));
+    for (const fork of course.forks) this.world.addFlipper(fork, trackSpec(course.marble));
   }
 
   drop(dx = 0, dy = 0, height = 34): Rolling {

@@ -93,6 +93,8 @@ export class Stage {
 
   private readonly run: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly sunRun: Mesh<BufferGeometry, ShaderMaterial>;
+  /** The flipper of the switch; the only printed part that moves. */
+  private readonly flipper: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly runSolid: ShaderMaterial;
   private readonly runGrowing: ShaderMaterial;
   private readonly depthSolid: ShaderMaterial;
@@ -121,7 +123,7 @@ export class Stage {
   private summary: RunSummary | null = null;
   private growing: 'up' | 'down' | null = null;
   private grown = 0;
-  private pending: { mesh: RenderMesh; sky: SkyVolume; run: RunSummary } | null = null;
+  private pending: Scenery | null = null;
   private path: Float32Array | null = null;
   private pathAge = 0;
   private pathFade = 1;
@@ -217,6 +219,9 @@ export class Stage {
     this.sunRun = new Mesh(this.run.geometry, this.depthSolid);
     this.sunRun.frustumCulled = false;
     this.sunScene.add(this.sunRun);
+    this.flipper = new Mesh(new BufferGeometry(), this.runSolid);
+    this.flipper.visible = false;
+    this.flipper.frustumCulled = false;
     this.ground = new Mesh(
       new PlaneGeometry(1, 1),
       material(groundVertex, groundFragment, { transparent: true, depthWrite: false }),
@@ -228,7 +233,7 @@ export class Stage {
     const glassMaterial = material(marbleVertex, marbleFragment);
     this.marbles = new Instances(new SphereGeometry(1, 32, 20), glassMaterial, MAX_MARBLES);
     this.dots = new Instances(new SphereGeometry(1, 10, 6), glassMaterial, MAX_DOTS);
-    this.scene.add(this.run, this.marbles.mesh, this.dots.mesh, this.ground);
+    this.scene.add(this.run, this.flipper, this.marbles.mesh, this.dots.mesh, this.ground);
 
     this.camera.up.set(0, 0, 1);
     this.view.up.set(0, 0, 1);
@@ -302,20 +307,24 @@ export class Stage {
     this.pending = null;
   }
 
-  showRun(mesh: RenderMesh, sky: SkyVolume, run: RunSummary): void {
-    this.pending = { mesh, sky, run };
+  showRun(next: Scenery): void {
+    this.pending = next;
   }
 
-  private install(next: { mesh: RenderMesh; sky: SkyVolume; run: RunSummary }): void {
-    const { mesh, sky, run } = next;
+  private install({ mesh, flipper, sky, run }: Scenery): void {
     this.pending = null;
     this.summary = run;
     this.run.geometry.dispose();
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(mesh.positions, 3));
-    geometry.setAttribute('facing', new BufferAttribute(mesh.normals, 4, true));
-    this.run.geometry = geometry;
-    this.sunRun.geometry = geometry;
+    this.run.geometry = geometryOf(mesh);
+    this.sunRun.geometry = this.run.geometry;
+    this.flipper.geometry.dispose();
+    this.flipper.geometry = flipper ? geometryOf(flipper) : new BufferGeometry();
+    this.flipper.visible = flipper !== null;
+    const [fork] = run.forks;
+    if (fork) {
+      this.flipper.position.set(fork.x, fork.y, fork.z);
+      this.flipper.rotation.z = fork.h;
+    }
     this.paintRun();
 
     (this.shared.sky.value as Data3DTexture).dispose();
@@ -363,6 +372,7 @@ export class Stage {
 
   private useGrowing(on: boolean): void {
     this.run.material = on ? this.runGrowing : this.runSolid;
+    this.flipper.material = this.run.material;
     this.sunRun.material = on ? this.depthGrowing : this.depthSolid;
     this.sunDirty = true;
   }
@@ -555,6 +565,7 @@ export class Stage {
       if (this.grown <= 0) {
         this.growing = null;
         this.run.visible = false;
+        this.flipper.visible = false;
         this.ground.visible = false;
       }
     }
@@ -598,6 +609,10 @@ export class Stage {
     const b = frames[1] ?? a;
     const span = b.at - a.at;
     const k = span > 0 ? Math.min(1.5, Math.max(0, (now - a.at) / span)) : 0;
+    if (a.turns.length) {
+      const d = b.turns[0] - a.turns[0];
+      this.flipper.rotation.z = a.turns[0] + Math.atan2(Math.sin(d), Math.cos(d)) * k;
+    }
     const { offset, turn, glass, ribbon } = this.marbles;
     const A = a.data;
     const B = b.data;
@@ -789,6 +804,21 @@ export class Stage {
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     return blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array();
   }
+}
+
+/** What the generator hands over to be shown. */
+export interface Scenery {
+  mesh: RenderMesh;
+  flipper: RenderMesh | null;
+  sky: SkyVolume;
+  run: RunSummary;
+}
+
+function geometryOf(mesh: RenderMesh): BufferGeometry {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(mesh.positions, 3));
+  geometry.setAttribute('facing', new BufferAttribute(mesh.normals, 4, true));
+  return geometry;
 }
 
 const LOOK = new Vector3();
