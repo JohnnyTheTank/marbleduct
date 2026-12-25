@@ -165,9 +165,9 @@ Measured in a Chrome window on a 144 Hz display (MacBook Pro, M1 Pro, 3024 × 17
 
 |                  | Frames per second | Slowest frame | CPU per frame | GPU per frame |
 | ---------------- | ----------------- | ------------- | ------------- | ------------- |
-| Three marbles    | 144               | 10.5 ms       | 0.2 ms        | 1.9 ms        |
-| Rain, 60 marbles | 144               | 8.9 ms        | 0.2 ms        | 1.5 ms        |
-| Ride along       | 144               | 8.9 ms        | 0.2 ms        | 1.6 ms        |
+| Three marbles    | 144               | 11.9 ms       | 0.2 ms        | 1.9 ms        |
+| Rain, 60 marbles | 144               | 8.8 ms        | 0.2 ms        | 2.2 ms        |
+| Ride along       | 144               | 8.8 ms        | 0.2 ms        | 2.2 ms        |
 
 If a GPU cannot keep up, the page lowers its resolution before it drops frames. The page also runs in Firefox and
 Safari; Safari holds pages to 60 frames per second unless you change that in its settings.
@@ -175,22 +175,22 @@ Safari; Safari holds pages to 60 frames per second unless you change that in its
 ## Tested on 1,020 runs
 
 340 words in three sizes, each through the whole pipeline. All 1,020 ended in a run that passed every check, for
-900 of them the first plan was good enough. The others were thrown away and planned again, at most three times,
+948 of them the first plan was good enough. The others were thrown away and planned again, at most three times,
 mostly because a part would have started in mid-air.
 
 | Median | Track  | Rolling time | Volume  | With a switch | Time to grow |
 | ------ | ------ | ------------ | ------- | ------------- | ------------ |
-| Small  | 0.50 m | 2.6 s        | 162 cm³ | none          | 1.8 s        |
-| Medium | 0.77 m | 4.1 s        | 256 cm³ | 207 of 340    | 2.7 s        |
-| Large  | 1.09 m | 5.3 s        | 373 cm³ | 340 of 340    | 3.7 s        |
+| Small  | 0.49 m | 2.7 s        | 161 cm³ | none          | 1.8 s        |
+| Medium | 0.77 m | 4.1 s        | 256 cm³ | 214 of 340    | 2.9 s        |
+| Large  | 1.10 m | 5.4 s        | 373 cm³ | 340 of 340    | 3.9 s        |
 
 Several marbles at once, on 90 runs of all sizes:
 
 |                                | Runs without a jam | Marbles that arrived |
 | ------------------------------ | ------------------ | -------------------- |
 | Two at once                    | 87 of 90           | 174 of 180           |
-| Two dozen, one after the other | 87 of 90           | 2117 of 2160         |
-| Five poured in at once         | 53 of 90           | 319 of 450           |
+| Two dozen, one after the other | 85 of 90           | 2082 of 2160         |
+| Five poured in at once         | 51 of 90           | 314 of 450           |
 
 A handful poured in at once wedges in the hopper in four runs out of ten. The outlet is only 1.3 marbles wide,
 and none of the hopper shapes on the test bench got rid of it. On the page a small tap frees them. On your desk
