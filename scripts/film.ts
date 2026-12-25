@@ -182,7 +182,8 @@ for (let i = 0; i < length * FPS; i++) {
   if (!cuts.some(([from, to]) => at > from && at < to)) beats.push(`${film}/${shots[shot].file}`);
 }
 // The encoder reads its arguments from a file, there are too many pictures for a command line.
-const options = `-loop 0 -lossy -q ${process.env.QUALITY ?? 70} -m ${process.env.EFFORT ?? 4} -d ${1000 / FPS}`;
+// Without a whole picture now and then, small steps of a colour that fades add up to stripes that stay.
+const options = `-kmin 3 -kmax 7 -loop 0 -lossy -q ${process.env.QUALITY ?? 70} -m ${process.env.EFFORT ?? 4} -d ${1000 / FPS}`;
 writeFileSync(`${film}/args.txt`, `${options}\n${beats.join('\n')}\n-o ${out}\n`);
 execFileSync('img2webp', [`${film}/args.txt`]);
 console.log(
