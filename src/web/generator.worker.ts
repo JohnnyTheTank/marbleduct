@@ -1,5 +1,5 @@
 import kernelUrl from 'manifold-3d/manifold.wasm?url';
-import { fileName, to3mf } from '../core/export.ts';
+import { exportParts, fileName, to3mf } from '../core/export.ts';
 import { generate, type MarbleRun } from '../core/generate.ts';
 import { bakeSky, shade } from './bake.ts';
 import type {
@@ -26,11 +26,11 @@ self.onmessage = ({ data }: MessageEvent<GeneratorRequest>) => {
   if (!busy) void work();
 };
 
-function exportFile({ id, color, thumbnail }: ExportRequest): void {
+function exportFile({ id, colors, thumbnail }: ExportRequest): void {
   if (latest?.request.id !== id) return;
   const { word, size, marble } = latest.request;
   const data = to3mf(
-    [{ name: `Marble run "${word}"`, mesh: latest.run.solid.mesh, color }],
+    exportParts(word, latest.run.parts, colors),
     {
       title: `Marbleduct: ${word}`,
       description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
@@ -77,8 +77,8 @@ async function work(): Promise<void> {
             );
           }
           if (stage.id === 'built') {
-            const { plan, solid } = stage;
-            const render = shade(solid.mesh);
+            const { plan, solid, parts } = stage;
+            const render = shade([parts.run, parts.letters]);
             const sky = bakeSky(solid.mesh, solid.min, solid.max);
             send(
               {
@@ -97,7 +97,7 @@ async function work(): Promise<void> {
                   start: plan.start,
                   finish: plan.finish,
                 },
-                mesh: solid.mesh,
+                mesh: parts.run,
                 render,
                 sky,
               },

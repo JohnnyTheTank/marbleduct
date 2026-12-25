@@ -5,8 +5,8 @@
  * distances would then, once in a while, grow a different run from the same word. These versions use
  * only +, -, * and /, which IEEE 754 defines exactly, so a word gives the same run everywhere.
  */
-export const PI = 3.141592653589793;
-export const TAU = 6.283185307179586;
+export const PI = Math.PI;
+export const TAU = Math.PI * 2;
 
 export function sin(a: number): number {
   let x = a - Math.round(a / TAU) * TAU;
@@ -39,7 +39,7 @@ export function dist(ax: number, ay: number, bx: number, by: number): number {
 }
 
 export function clamp(x: number, lo: number, hi: number): number {
-  return x < lo ? lo : x > hi ? hi : x;
+  return Math.max(lo, Math.min(hi, x));
 }
 
 export function lerp(a: number, b: number, t: number): number {

@@ -1,12 +1,13 @@
 /** From a word to a run that is planned, built, checked for printing and proven by simulation. */
-import { buildRun, describe, type Solid } from './geometry.ts';
+import { buildRun, describe, type MeshData, type Solid, toMesh } from './geometry.ts';
 import { loadKernel } from './kernel.ts';
 import { SIZES, type SizeId, trackSpec } from './params.ts';
 import { planRun } from './planner.ts';
 import { checkPrint, type PrintCheck } from './printcheck.ts';
 import { normalizeSeed } from './rng.ts';
+import { buildSign } from './sign.ts';
 import { loadPhysics, type RunResult } from './sim.ts';
-import { type StressReport, stressTest } from './stress.ts';
+import { type StressReport, stressTest, type TrialId } from './stress.ts';
 import type { Plan } from './types.ts';
 
 export interface GenerateOptions {
@@ -22,17 +23,25 @@ export interface GenerateOptions {
 
 export class CancelledError extends Error {}
 
+/** What is printed: the run with its desk, and the letters that stand on it. */
+export interface Parts {
+  run: MeshData;
+  letters: MeshData | null;
+}
+
 export type Stage =
   | { id: 'planned'; plan: Plan; attempt: number }
-  | { id: 'built'; plan: Plan; solid: Solid }
+  | { id: 'built'; plan: Plan; solid: Solid; parts: Parts }
   | { id: 'checked'; check: PrintCheck; repairs: number }
-  | { id: 'trial'; trial: string; result: RunResult }
+  | { id: 'trial'; trial: TrialId; result: RunResult }
   | { id: 'proven'; report: StressReport }
   | { id: 'rejected'; reason: 'floating' | 'stress' };
 
 export interface MarbleRun {
   plan: Plan;
+  /** Everything in one piece. */
   solid: Solid;
+  parts: Parts;
   check: PrintCheck;
   report: StressReport;
   /** Plans that were thrown away before this one. */
@@ -50,6 +59,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
   };
   const [k] = await Promise.all([loadKernel(kernelUrl), loadPhysics()]);
   const seed = normalizeSeed(word) || 'marbleduct';
+  const text = word.trim().replace(/\s+/g, ' ').slice(0, 40);
   const track = trackSpec(marble);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const plan = planRun(seed, SIZES[size], track, attempt);
@@ -57,26 +67,34 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
     onStage?.({ id: 'planned', plan, attempt });
     await checkpoint();
 
-    const solidSpots: PrintCheck['floating'] = [];
+    const sign = buildSign(k, plan, text);
+    const filled: PrintCheck['floating'] = [];
     let solid: Solid;
+    let parts: Parts;
     let check: PrintCheck;
+    let bad: PrintCheck['floating'];
     let repairs = 0;
     for (;;) {
-      const body = buildRun(k, plan, { solid: solidSpots });
-      solid = describe(body);
-      body.delete();
+      const bare = buildRun(k, plan, { solid: filled });
+      const run = sign ? bare.add(sign.desk) : bare;
+      const whole = sign ? run.add(sign.letters) : run;
+      parts = { run: toMesh(run), letters: sign ? toMesh(sign.letters) : null };
+      solid = describe(whole);
+      for (const m of new Set([bare, run, whole])) m.delete();
       check = checkPrint(solid.mesh);
-      const bad = check.floating.filter((f) => f.height > MAX_FLOATING);
+      bad = check.floating.filter((f) => f.height > MAX_FLOATING);
       if (bad.length === 0 || repairs === 3) break;
-      solidSpots.push(...bad);
+      filled.push(...bad);
       repairs++;
     }
-    onStage?.({ id: 'built', plan, solid });
+    sign?.desk.delete();
+    sign?.letters.delete();
     onStage?.({ id: 'checked', check, repairs });
-    if (check.floating.some((f) => f.height > MAX_FLOATING)) {
+    if (bad.length > 0) {
       onStage?.({ id: 'rejected', reason: 'floating' });
       continue;
     }
+    onStage?.({ id: 'built', plan, solid, parts });
 
     await checkpoint();
     const report = await stressTest(solid.mesh, plan, {
@@ -91,7 +109,7 @@ export async function generate(word: string, options: GenerateOptions = {}): Pro
       continue;
     }
     onStage?.({ id: 'proven', report });
-    return { plan, solid, check, report, rejected: attempt };
+    return { plan, solid, parts, check, report, rejected: attempt };
   }
   throw new Error(`No run found for "${word}" after ${MAX_ATTEMPTS} plans.`);
 }

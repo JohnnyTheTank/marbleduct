@@ -5,6 +5,9 @@
   "javascript": { "formatter": { "quoteStyle": "single" } },
   "linter": {
     "enabled": true,
-    "rules": { "style": { "noNonNullAssertion": "off" }, "suspicious": { "noExplicitAny": "off" } }
+    "rules": {
+      "style": { "noNonNullAssertion": "off", "noDescendingSpecificity": "off" },
+      "suspicious": { "noExplicitAny": "off" }
+    }
   }
 }

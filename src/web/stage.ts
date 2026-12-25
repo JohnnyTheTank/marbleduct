@@ -171,8 +171,9 @@ export class Stage {
       sunDir: { value: SUN },
       sunTexel: { value: 1 / SUN_MAP },
       groundColor: { value: new Color() },
-      baseColor: { value: new Color() },
-      layerHeight: { value: 0.4 },
+      runColor: { value: new Color() },
+      signColor: { value: new Color() },
+      layerHeight: { value: 0.32 },
       growTo: { value: 0 },
       strength: { value: 1 },
     };
@@ -250,7 +251,13 @@ export class Stage {
       color.set(ribbon).toArray(this.ribbon, i * 3);
     });
     if (!this.run.visible || this.growing === 'down') return;
-    (this.shared.baseColor.value as Color).set(palette.run);
+    this.paintRun();
+  }
+
+  private paintRun(): void {
+    if (!this.palette) return;
+    (this.shared.runColor.value as Color).set(this.palette.run);
+    (this.shared.signColor.value as Color).set(this.palette.sign);
   }
 
   resize(width: number, height: number, insets = this.insets): void {
@@ -294,10 +301,10 @@ export class Stage {
     this.run.geometry.dispose();
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(mesh.positions, 3));
-    geometry.setAttribute('normal', new BufferAttribute(mesh.normals, 4, true));
+    geometry.setAttribute('facing', new BufferAttribute(mesh.normals, 4, true));
     this.run.geometry = geometry;
     this.sunRun.geometry = geometry;
-    if (this.palette) (this.shared.baseColor.value as Color).set(this.palette.run);
+    this.paintRun();
 
     (this.shared.sky.value as Data3DTexture).dispose();
     this.shared.sky.value = volume(sky.data, sky.dims);
@@ -539,7 +546,8 @@ export class Stage {
     const B = b.data;
     let i = 0;
     let count = 0;
-    let newest = -1;
+    let next = -1;
+    let nextId = -1;
     let rider = -1;
     // Both lists are sorted by falling id, so one walk through them pairs the marbles up.
     for (let j = 0; j < b.count && count < MAX_MARBLES; j++) {
@@ -561,18 +569,27 @@ export class Stage {
       const qz = S[o + 6] + (sign * B[q + 6] - S[o + 6]) * k;
       const qw = S[o + 7] + (sign * B[q + 7] - S[o + 7]) * k;
       const len = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw) || 1;
-      offset.setXYZW(count, x, y, z, r);
+      // Marbles that follow would fill the picture of the ride: they shrink in front of the lens.
+      let shown = r;
+      if (this.rideBlend > 0.3 && id !== this.rideId) {
+        const eye = this.ridePosition;
+        const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+        shown *= Math.min(1, Math.max(0.001, (d - 14) / 18));
+      }
+      offset.setXYZW(count, x, y, z, shown);
       turn.setXYZW(count, qx / len, qy / len, qz / len, qw / len);
       const c = (id % 3) * 3;
       glass.setXYZ(count, this.glass[c], this.glass[c + 1], this.glass[c + 2]);
       ribbon.setXYZ(count, this.ribbon[c], this.ribbon[c + 1], this.ribbon[c + 2]);
       if (id === this.rideId) rider = count;
-      if (newest < 0 && this.summary && z > this.summary.start.z - 30) newest = count;
-      if (newest === count && this.riding && this.rideId < 0) {
-        this.rideId = id;
-        rider = count;
-      }
+      // The oldest marble that is still in the hopper goes next.
+      if (this.summary && z > this.summary.start.z - 6 && r > 5) next = count;
+      if (this.riding && next === count) nextId = id;
       count++;
+    }
+    if (this.riding && this.rideId < 0 && next >= 0) {
+      this.rideId = nextId;
+      rider = next;
     }
     this.marbles.commit(count, true);
     this.stats.marbles = count;
@@ -680,7 +697,7 @@ export class Stage {
     if (r.length < 90) return;
     const sorted = [...r].sort((a, b) => a - b);
     r.length = 0;
-    this.stats.interval = Math.max(4, sorted[Math.floor(sorted.length * 0.2)]);
+    this.stats.interval = Math.max(1000 / 144, sorted[Math.floor(sorted.length * 0.2)]);
     const missed = sorted.filter((d) => d > this.stats.interval * 1.5).length;
     const gpu = this.stats.gpu;
     const budget = Math.min(this.stats.interval, 1000 / 60) * 0.62;

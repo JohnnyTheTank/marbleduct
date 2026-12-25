@@ -8,8 +8,11 @@ import type { MeshData } from './geometry.ts';
 import { DEFAULT_SURFACE, type RunOptions, type RunResult, rollMarble } from './sim.ts';
 import type { Plan } from './types.ts';
 
+export type TrialId =
+  'standard' | 'offcentre' | 'rough' | 'slippery' | 'bouncy' | 'small' | 'large' | 'pair';
+
 export interface Trial {
-  id: string;
+  id: TrialId;
   options: (plan: Plan) => RunOptions;
 }
 
@@ -29,17 +32,22 @@ export const TRIALS: Trial[] = [
   { id: 'bouncy', options: () => ({ surface: surface({ restitution: 0.6 }), offset: [-8, -2] }) },
   { id: 'small', options: (p) => ({ radius: p.track.ball - 0.4, offset: [2, -8] }) },
   { id: 'large', options: (p) => ({ radius: p.track.ball + 0.4, offset: [-3, 5] }) },
+  // Two at once can hold each other in place where a single one never stops.
+  { id: 'pair', options: () => ({ offset: [6, 5], partner: [-6, -5] }) },
 ];
+
+/** Marbles that take part in the test. */
+export const TEST_MARBLES = TRIALS.length + 1;
 
 export interface StressReport {
   passed: boolean;
-  trials: { id: string; result: RunResult }[];
+  trials: { id: TrialId; result: RunResult }[];
 }
 
 export interface StressOptions {
   /** End the test with the first failure. */
   failFast?: boolean;
-  onTrial?: (id: string, result: RunResult) => Promise<void> | void;
+  onTrial?: (id: TrialId, result: RunResult) => Promise<void> | void;
 }
 
 /** Runs the trials in order. */

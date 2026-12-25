@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { fileName, to3mf, toStl } from './core/export.ts';
+import { exportParts, fileName, to3mf, toStl } from './core/export.ts';
 import { generate } from './core/generate.ts';
 import { SIZES, type SizeId } from './core/params.ts';
+import { TEST_MARBLES } from './core/stress.ts';
 
 const HELP = `marbleduct <word> [options]
 
@@ -61,16 +62,16 @@ const run = await generate(word, {
     if (stage.id === 'rejected') say('Rejected, planning another one');
     if (stage.id === 'proven')
       say(
-        `Proven   ${stage.report.trials.length} of ${stage.report.trials.length} marbles arrived, the first after ${stage.report.trials[0].result.time.toFixed(1)} s`,
+        `Proven   ${TEST_MARBLES} of ${TEST_MARBLES} marbles arrived, the first after ${stage.report.trials[0].result.time.toFixed(1)} s`,
       );
   },
 });
-const { solid } = run;
+const { solid, parts } = run;
 writeFileSync(
   out,
   /\.stl$/i.test(out)
     ? toStl(solid.mesh)
-    : to3mf([{ name: `Marble run "${word}"`, mesh: solid.mesh, color: '#F2B632' }], {
+    : to3mf(exportParts(word, parts, ['#F2B632', '#1F3FA8']), {
         title: `Marbleduct: ${word}`,
         description: `Marble run grown from the word "${word}", size ${size}, for ${marble} mm marbles. Prints without supports.`,
       }),

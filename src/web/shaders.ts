@@ -25,7 +25,9 @@ float skyAt(vec3 p) {
 }
 
 float ballsAt(vec3 p) {
-  return texture(balls, (p - ballsMin) / ballsSize).r;
+  vec3 q = (p - ballsMin) / ballsSize;
+  vec3 e = min(q, 1.0 - q);
+  return texture(balls, q).r * step(0.0, min(e.x, min(e.y, e.z)));
 }
 
 float sunAt(vec3 p) {
@@ -41,30 +43,36 @@ float sunAt(vec3 p) {
 `;
 
 export const runVertex = /* glsl */ `
+in vec4 facing;
 out vec3 vWorld;
 out vec3 vNormal;
+flat out float vPart;
 void main() {
   vWorld = position;
-  vNormal = normal;
+  vNormal = facing.xyz;
+  vPart = facing.w;
   gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 }
 `;
 
 export const runFragment = /* glsl */ `
 ${LIGHT}
-uniform vec3 baseColor;
+uniform vec3 runColor;
+uniform vec3 signColor;
 uniform float layerHeight;
 #ifdef GROW
 uniform float growTo;
 #endif
 in vec3 vWorld;
 in vec3 vNormal;
+flat in float vPart;
 out vec4 outColor;
 
 void main() {
   #ifdef GROW
   if (vWorld.z > growTo) discard;
   #endif
+  vec3 baseColor = vPart > 0.5 ? signColor : runColor;
   vec3 toEye = normalize(cameraPosition - vWorld);
   vec3 n = normalize(vNormal);
 
@@ -171,13 +179,9 @@ void main() {
   float fresnel = 0.05 + 0.95 * pow(1.0 - max(dot(n, toEye), 0.0), 5.0);
   vec3 mirrored = mix(groundColor * 0.5, vec3(1.0), smoothstep(-0.2, 0.7, r.z));
   color = mix(color, mirrored, fresnel * (0.35 + 0.65 * open) * 0.8);
-  // A window in the room, seen in every marble.
-  vec3 side = normalize(cross(sunDir, vec3(0.0, 0.0, 1.0)));
-  vec3 up = cross(side, sunDir);
-  vec2 q = vec2(dot(r, side), dot(r, up));
-  float window = step(0.0, dot(r, sunDir)) *
-    (1.0 - smoothstep(0.20, 0.26, max(abs(q.x), abs(q.y)))) * smoothstep(0.012, 0.03, abs(q.x));
-  color += vec3(0.85) * window * (0.25 + 0.75 * open);
+  // One soft lamp, seen in every marble.
+  float lamp = smoothstep(0.955, 0.985, dot(r, sunDir)) + 0.25 * smoothstep(0.72, 0.98, dot(r, sunDir));
+  color += vec3(0.85) * lamp * (0.25 + 0.75 * open);
   outColor = vec4(color, 1.0);
   #include <colorspace_out>
 }

@@ -1,6 +1,7 @@
 import type { MeshData } from '../core/geometry.ts';
 import type { SizeId } from '../core/params.ts';
-import type { PieceKind } from '../core/types.ts';
+import type { TrialId } from '../core/stress.ts';
+import type { PieceKind, Start } from '../core/types.ts';
 import type { RenderMesh, SkyVolume } from './bake.ts';
 
 export type GeneratorRequest = GenerateRequest | ExportRequest;
@@ -9,7 +10,8 @@ export type GeneratorRequest = GenerateRequest | ExportRequest;
 export interface ExportRequest {
   type: 'export';
   id: number;
-  color: string;
+  /** Of the run and of the letters. */
+  colors: [string, string];
   thumbnail: Uint8Array;
 }
 
@@ -31,12 +33,12 @@ export interface RunSummary {
   min: [number, number, number];
   max: [number, number, number];
   volume: number;
-  start: { x: number; y: number; z: number };
+  start: Start;
   finish: { x: number; y: number; r: number };
 }
 
 export interface TrialSummary {
-  id: string;
+  id: TrialId;
   arrived: boolean;
   time: number;
 }
@@ -60,7 +62,6 @@ export type GeneratorMessage =
 export type PhysicsRequest =
   | { type: 'load'; mesh: MeshData; run: RunSummary }
   | { type: 'drop'; count: number; every: number }
-  | { type: 'stream'; on: boolean }
   | { type: 'clear' }
   | { type: 'pause'; paused: boolean };
 

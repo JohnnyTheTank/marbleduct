@@ -137,6 +137,43 @@ main > * {
   pointer-events: auto;
 }
 
+/* Keeps the controls readable when the run comes close. */
+main::before,
+header::before {
+  position: absolute;
+  z-index: -1;
+  inset: -3.5rem 0 0;
+  background: linear-gradient(transparent, var(--ground) 5rem);
+  content: "";
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+header::before {
+  inset: 0 0 -1.5rem;
+  background: linear-gradient(var(--ground) 30%, transparent);
+  opacity: 0.8;
+}
+
+/* The ride has the window to itself; everything comes back with the pointer or the focus. */
+#form,
+.take,
+header,
+main::before {
+  transition: opacity 0.5s;
+}
+
+.riding #form:not(:hover, :focus-within),
+.riding .take:not(:hover, :focus-within),
+.riding header:not(:hover, :focus-within),
+.riding main::before {
+  opacity: 0;
+}
+
+.riding .play > button {
+  background-color: var(--ground);
+}
+
 #form {
   max-width: 26rem;
 }
@@ -187,9 +224,9 @@ main > * {
   cursor: pointer;
 }
 
-.play > button:not(#drop):hover,
-#ride[aria-pressed="true"] {
-  background: var(--ink) !important;
+.play > button:not(#drop):hover:enabled,
+.play > button:not(#drop)[aria-pressed="true"] {
+  background: var(--ink);
   color: var(--paper);
 }
 
@@ -317,7 +354,10 @@ select option {
 
 button:disabled {
   opacity: 0.45;
-  cursor: default !important;
+}
+
+button:enabled {
+  cursor: pointer;
 }
 
 dialog {
@@ -427,9 +467,9 @@ noscript {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.01ms !important;
+  body,
+  #word,
+  #drop {
+    transition: none;
   }
 }

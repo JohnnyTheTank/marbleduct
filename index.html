@@ -18,34 +18,34 @@
     <header>
       <h1>Marbleduct</h1>
       <nav>
-        <button type="button" id="about-open" data-t="about"></button>
-        <button type="button" id="sound" aria-pressed="false" data-t="sound"></button>
-        <button type="button" id="language" data-t="language"></button>
+        <button type="button" id="about-open" data-t="about">How it works</button>
+        <button type="button" id="sound" aria-pressed="false" data-t="sound">Sound</button>
+        <button type="button" id="language" data-t="language">Deutsch</button>
       </nav>
     </header>
 
     <main>
       <form id="form" autocomplete="off">
-        <label for="input" data-t="word"></label>
+        <label for="input" data-t="word">Your word</label>
         <input id="input" maxlength="40" spellcheck="false" autocapitalize="off" enterkeyhint="go" />
         <p id="status" role="status"></p>
       </form>
 
       <div class="play">
-        <button type="button" id="rain" data-t="rain"></button>
-        <button type="button" id="drop"><span data-t="drop"></span></button>
-        <button type="button" id="ride" aria-pressed="false" data-t="ride"></button>
+        <button type="button" id="rain" data-t="rain">Let it rain</button>
+        <button type="button" id="drop"><span data-t="drop">Drop a marble</span></button>
+        <button type="button" id="ride" aria-pressed="false" data-t="ride">Ride along</button>
       </div>
 
       <div class="take">
         <fieldset id="sizes">
-          <legend data-t="size"></legend>
-          <label><input type="radio" name="size" value="s" /><span data-t="small"></span></label>
-          <label><input type="radio" name="size" value="m" /><span data-t="medium"></span></label>
-          <label><input type="radio" name="size" value="l" /><span data-t="large"></span></label>
+          <legend data-t="size">Size</legend>
+          <label><input type="radio" name="size" value="s" /><span data-t="small">Small</span></label>
+          <label><input type="radio" name="size" value="m" /><span data-t="medium">Medium</span></label>
+          <label><input type="radio" name="size" value="l" /><span data-t="large">Large</span></label>
         </fieldset>
         <label class="marble">
-          <span data-t="marble"></span>
+          <span data-t="marble">Marble</span>
           <select id="marble">
             <option value="14">14 mm</option>
             <option value="15">15 mm</option>
@@ -54,13 +54,13 @@
             <option value="18">18 mm</option>
           </select>
         </label>
-        <button type="button" id="download" disabled data-t="download"></button>
+        <button type="button" id="download" disabled data-t="download">Download 3MF</button>
       </div>
     </main>
 
     <dialog id="about" aria-labelledby="about-title">
-      <form method="dialog"><button data-t="close"></button></form>
-      <h2 id="about-title" data-t="aboutTitle"></h2>
+      <form method="dialog"><button type="submit" data-t="close">Close</button></form>
+      <h2 id="about-title" data-t="aboutTitle">A word, a run, a print</h2>
       <div id="about-text"></div>
     </dialog>
 

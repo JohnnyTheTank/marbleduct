@@ -47,4 +47,4 @@ export async function openPage(options: OpenOptions = {}) {
 }
 
 export const playable = (page: Page) =>
-  page.waitForFunction(() => (window as any).marbleduct?.isPlayable(), null, { timeout: 60_000 });
+  page.waitForFunction(() => (window as any).marbleduct?.isPlayable(), null, { timeout: 20_000 });

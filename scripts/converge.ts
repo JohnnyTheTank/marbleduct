@@ -30,7 +30,7 @@ const straight = (length: number, grade: number): Plan => {
     size: SIZES.l,
     track: t,
     pieces: [{ kind: 'straight', chunks: [samples] }],
-    start: { x: -length / 2, y: 0, z: samples[0].z },
+    start: { x: -length / 2, y: 0, z: samples[0].z, hopper: { x: -length / 2, y: 0 } },
     finish: { x: length / 2 + 20, y: 0, r: 24 },
     length,
     drop: 0,

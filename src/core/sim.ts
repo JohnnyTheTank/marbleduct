@@ -28,6 +28,8 @@ export interface Surface {
 
 export const DEFAULT_SURFACE: Surface = { friction: 0.35, restitution: 0.3, rolling: 0.012 };
 
+const GLASS_FRICTION = 0.15;
+
 export interface Marble {
   body: RAPIER.RigidBody;
   radius: number;
@@ -58,7 +60,10 @@ export class MarbleWorld {
       RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES,
     );
     this.world.createCollider(
-      desc.setFriction(this.surface.friction).setRestitution(this.surface.restitution),
+      desc
+        .setFriction(this.surface.friction)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max)
+        .setRestitution(this.surface.restitution),
     );
   }
 
@@ -72,7 +77,9 @@ export class MarbleWorld {
     this.world.createCollider(
       RAPIER.ColliderDesc.ball(radius * CM)
         .setDensity(2.5)
-        .setFriction(this.surface.friction)
+        // Glass on glass slides much better than glass on plastic; the rougher partner decides.
+        .setFriction(GLASS_FRICTION)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Max)
         .setRestitution(this.surface.restitution),
       body,
     );
@@ -131,79 +138,107 @@ export interface RunOptions {
   radius?: number;
   /** Where the marble is dropped, relative to the middle of the hopper. */
   offset?: [number, number];
+  /** Drops a second marble at the same moment, which has to arrive as well. */
+  partner?: [number, number];
   maxTime?: number;
   record?: boolean;
 }
 
-/** Rolls one marble and reports how it went. */
+/** Rolls one marble, or two, and reports how it went. */
 export function rollMarble(mesh: MeshData, plan: Plan, options: RunOptions = {}): RunResult {
   const world = new MarbleWorld(mesh, options.surface);
-  const result = rollIn(world, plan, options);
-  world.free();
-  return result;
-}
-
-function rollIn(world: MarbleWorld, plan: Plan, options: RunOptions): RunResult {
-  const { record = false, maxTime = 12 + plan.length / 40, offset = [0, 0] } = options;
+  const { record = false, maxTime = 12 + plan.length / 40, offset = [0, 0], partner } = options;
   const radius = options.radius ?? plan.track.ball;
-  const { start, finish } = plan;
-  const marble = world.addMarble(start.x + offset[0], start.y + offset[1], start.z + 26, radius);
   const samples = plan.pieces.flatMap((p) => p.chunks.flat());
+  const followers = (partner ? [offset, partner] : [offset]).map(
+    ([dx, dy]) => new Follower(world, plan, samples, dx, dy, radius),
+  );
   const path: number[] = [];
   const every = Math.round(RECORD_DT / SIM_DT);
   const steps = Math.ceil(maxTime / SIM_DT);
-  let topSpeed = 0;
-  let near = 0;
-  let still = 0;
-  let outcome: RunOutcome = 'timeout';
   let i = 0;
-  let x = 0;
-  let y = 0;
-  let z = 0;
+  let last = followers[0];
   for (; i < steps; i++) {
     world.step();
     if (i % every !== 0) continue;
-    const p = marble.body.translation();
-    const v = marble.body.linvel();
-    x = p.x / CM;
-    y = p.y / CM;
-    z = p.z / CM;
-    if (record) path.push(x, y, z);
+    if (record) path.push(followers[0].x, followers[0].y, followers[0].z);
+    for (const f of followers) f.look();
+    const lost = followers.find((f) => f.outcome === 'escaped' || f.outcome === 'stuck');
+    const rolling = followers.find((f) => f.outcome === null);
+    last = lost ?? rolling ?? last;
+    if (lost || !rolling) break;
+  }
+  world.free();
+  const result: RunResult = {
+    outcome: last.outcome ?? 'timeout',
+    time: i * SIM_DT,
+    topSpeed: Math.max(...followers.map((f) => f.topSpeed)),
+    at: [last.x, last.y, last.z],
+    s: samples[last.near].s,
+  };
+  if (record) result.path = new Float32Array(path);
+  return result;
+}
+
+/** Keeps an eye on one marble. */
+class Follower {
+  outcome: Exclude<RunOutcome, 'timeout'> | null = null;
+  topSpeed = 0;
+  x = 0;
+  y = 0;
+  z = 0;
+  /** Index of the closest point of the track. */
+  near = 0;
+  private still = 0;
+  private readonly marble: Marble;
+  private readonly plan: Plan;
+  private readonly samples: Plan['pieces'][0]['chunks'][0];
+
+  constructor(
+    world: MarbleWorld,
+    plan: Plan,
+    samples: Follower['samples'],
+    dx: number,
+    dy: number,
+    radius: number,
+  ) {
+    const { hopper, z } = plan.start;
+    this.plan = plan;
+    this.samples = samples;
+    this.marble = world.addMarble(hopper.x + dx, hopper.y + dy, z + 28, radius);
+  }
+
+  look(): void {
+    if (this.outcome) return;
+    const { finish } = this.plan;
+    const { samples } = this;
+    const p = this.marble.body.translation();
+    const v = this.marble.body.linvel();
+    const x = p.x / CM;
+    const y = p.y / CM;
+    const z = p.z / CM;
+    this.x = x;
+    this.y = y;
+    this.z = z;
     const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) / CM;
-    topSpeed = Math.max(topSpeed, speed);
-    const inBowl = (x - finish.x) ** 2 + (y - finish.y) ** 2 < finish.r ** 2 && z < 26;
-    if (inBowl) {
-      outcome = 'finished';
-      break;
+    this.topSpeed = Math.max(this.topSpeed, speed);
+    if ((x - finish.x) ** 2 + (y - finish.y) ** 2 < finish.r ** 2 && z < 26) {
+      this.outcome = 'finished';
+      return;
     }
     // The track is followed forwards only, so crossings cannot confuse it.
     let best = Number.POSITIVE_INFINITY;
+    const { near } = this;
     for (let j = Math.max(0, near - 12); j < Math.min(samples.length, near + 40); j++) {
       const q = samples[j];
       const d = (q.x - x) ** 2 + (q.y - y) ** 2 + (q.z - z) ** 2;
       if (d < best) {
         best = d;
-        near = j;
+        this.near = j;
       }
     }
-    if (best > 75 ** 2 || z < radius + 0.6) {
-      outcome = 'escaped';
-      break;
-    }
-    still = speed < 6 ? still + 1 : 0;
-    if (still > 90) {
-      outcome = 'stuck';
-      break;
-    }
+    this.still = speed < 6 ? this.still + 1 : 0;
+    if (best > 75 ** 2 || z < this.marble.radius + 0.6) this.outcome = 'escaped';
+    else if (this.still > 90) this.outcome = 'stuck';
   }
-  world.removeMarble(marble);
-  const result: RunResult = {
-    outcome,
-    time: i * SIM_DT,
-    topSpeed,
-    at: [x, y, z],
-    s: samples[near].s,
-  };
-  if (record) result.path = new Float32Array(path);
-  return result;
 }

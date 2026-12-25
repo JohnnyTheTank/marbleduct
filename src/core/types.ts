@@ -81,13 +81,22 @@ export interface SwitchInfo {
   h: number;
 }
 
+export interface Start {
+  x: number;
+  y: number;
+  z: number;
+  /** Middle of the hopper. It leans to one side of the shaft, so that marbles queue up instead of
+   * holding each other in place. */
+  hopper: { x: number; y: number };
+}
+
 export interface Plan {
   seed: string;
   size: SizeSpec;
   track: TrackSpec;
   /** In rolling direction, from the start to the finish. */
   pieces: Piece[];
-  start: { x: number; y: number; z: number };
+  start: Start;
   finish: Bowl;
   branch?: Branch;
   switch?: SwitchInfo;

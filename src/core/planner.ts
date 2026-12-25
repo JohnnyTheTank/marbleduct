@@ -13,9 +13,13 @@ import type { Bowl, FunnelInfo, HelixInfo, Piece, PieceKind, Plan, Sample } from
 
 export const NAMEPLATE_DEPTH = 15;
 export const FINISH_RADIUS = 24;
+/** Height of the finish bowl's wall. */
+export const FINISH_WALL = 14;
 export const HOPPER_RADIUS = 20;
+/** Height over which the hopper's underside leans out from the shaft, see `start` in geometry.ts. */
+export const HOPPER_FLARE = 22;
 /** Room above the centre line of the first piece: hopper plus rim. */
-export const HOPPER_HEIGHT = 17;
+export const HOPPER_HEIGHT = 20;
 const STEP = 2.5;
 const BUDGET = 700;
 /** Longest stretch of a wall that may lose its footing to a tunnel below. */
@@ -327,24 +331,38 @@ class Climb {
     });
   }
 
+  /** The hopper leans away from the track that leaves it. */
+  private hopper(state: State): { x: number; y: number } {
+    const lean = HOPPER_RADIUS - this.t.rc;
+    return { x: state.x + cos(state.h) * lean, y: state.y + sin(state.h) * lean };
+  }
+
   private startFits(state: State): boolean {
     const { t } = this;
     const reach = HOPPER_RADIUS + 2;
     const edge = this.size.footprint / 2;
     if (state.last === 'funnel') return false;
-    if (Math.abs(state.x) > edge - reach - 1 || state.y > edge - reach - 1) return false;
-    if (state.y < -edge + NAMEPLATE_DEPTH + reach) return false;
+    const bowl = this.hopper(state);
+    if (Math.abs(bowl.x) > edge - reach - 1 || bowl.y > edge - reach - 1) return false;
+    if (bowl.y < -edge + NAMEPLATE_DEPTH + reach) return false;
     for (const o of this.obstacles) {
-      if (dist(state.x, state.y, o.x, o.y) < reach + o.r + 1) return false;
+      if (dist(bowl.x, bowl.y, o.x, o.y) < reach + o.r + 1) return false;
     }
-    return !this.grid.near(state.x, state.y, reach + t.rc, (q) => {
+    const lean = reach - t.rc;
+    return !this.grid.near(bowl.x, bowl.y, reach + t.rc, (q) => {
       const d = dist(state.x, state.y, q.x, q.y);
       // The track that leads away from the start may be close, a loop that comes back may not.
       if (state.s - q.s < Math.max(24, d * 1.3)) return false;
       if (d < t.rc + 2.4) return true;
-      // The underside of the hopper rises at 45 degrees.
-      const under = state.z - t.clear + Math.max(0, d - t.rc - t.ro);
-      return d < reach + t.rc && q.z + q.head > under;
+      // The underside is a leaning cone: find the lowest slice of it that is above this point.
+      for (let i = 0; i <= 8; i++) {
+        const f = i / 8;
+        const x = state.x + (bowl.x - state.x) * f;
+        const y = state.y + (bowl.y - state.y) * f;
+        if (dist(x, y, q.x, q.y) < t.rc + t.ro + (lean - t.wall) * f)
+          return q.z + q.head > state.z - t.clear + HOPPER_FLARE * f;
+      }
+      return false;
     });
   }
 
@@ -521,7 +539,14 @@ class Climb {
     return {
       kind: 'funnel',
       chunks: [points],
-      funnel: { cx: state.x, cy: state.y, r, hole, z, exitZ: state.z },
+      funnel: {
+        cx: state.x,
+        cy: state.y,
+        r,
+        hole,
+        z,
+        exitZ: state.z,
+      },
     };
   }
 
@@ -562,7 +587,7 @@ class Climb {
       size: this.size,
       track: this.t,
       pieces,
-      start: { x: end.x, y: end.y, z: end.z },
+      start: { x: end.x, y: end.y, z: end.z, hopper: this.hopper(end) },
       finish: bowl,
       length,
       drop: end.z - this.t.low,

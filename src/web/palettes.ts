@@ -6,6 +6,8 @@ export interface Palette {
   /** The word behind the run, close to the ground colour. */
   word: string;
   run: string;
+  /** The letters on the desk. */
+  sign: string;
   /** Glass of the marbles and the ribbon inside them. */
   marbles: [string, string][];
   /** Text and controls. */
@@ -20,6 +22,7 @@ export const PALETTES: Palette[] = [
     ground: '#2746d8',
     word: '#3a5cf0',
     run: '#ffc31f',
+    sign: '#d5281a',
     marbles: [
       ['#ff5a3c', '#fff1e0'],
       ['#f4f6ff', '#2746d8'],
@@ -32,6 +35,7 @@ export const PALETTES: Palette[] = [
     ground: '#ffd12e',
     word: '#ffc000',
     run: '#2160e8',
+    sign: '#ffd12e',
     marbles: [
       ['#ff3f6e', '#ffffff'],
       ['#0fa37c', '#eaffd0'],
@@ -44,6 +48,7 @@ export const PALETTES: Palette[] = [
     ground: '#8fdcc2',
     word: '#7ccfb3',
     run: '#ff5a36',
+    sign: '#fff4d6',
     marbles: [
       ['#1b3fa6', '#d8e6ff'],
       ['#ffd23f', '#ff5a36'],
@@ -56,6 +61,7 @@ export const PALETTES: Palette[] = [
     ground: '#ffa3c7',
     word: '#ff90bb',
     run: '#0b8f6c',
+    sign: '#ffd84a',
     marbles: [
       ['#ffd84a', '#e8344a'],
       ['#e8344a', '#ffe9ef'],
@@ -68,6 +74,7 @@ export const PALETTES: Palette[] = [
     ground: '#ff7426',
     word: '#ff8840',
     run: '#f3ecff',
+    sign: '#4423b8',
     marbles: [
       ['#4423b8', '#d9ccff'],
       ['#ffd84a', '#4423b8'],
@@ -80,6 +87,7 @@ export const PALETTES: Palette[] = [
     ground: '#b7a2ff',
     word: '#aa92ff',
     run: '#ff6b1a',
+    sign: '#2a1470',
     marbles: [
       ['#0e7a5f', '#d5ffe9'],
       ['#ffe04d', '#6a3df0'],
@@ -92,6 +100,7 @@ export const PALETTES: Palette[] = [
     ground: '#0f7a58',
     word: '#148a65',
     run: '#ffb1d0',
+    sign: '#0b5c42',
     marbles: [
       ['#ffd84a', '#ff5a36'],
       ['#ffffff', '#0f7a58'],
@@ -104,6 +113,7 @@ export const PALETTES: Palette[] = [
     ground: '#7cc9ff',
     word: '#68bdfa',
     run: '#f0402b',
+    sign: '#ffe04d',
     marbles: [
       ['#ffe04d', '#f0402b'],
       ['#1d3fae', '#e4edff'],
@@ -116,6 +126,7 @@ export const PALETTES: Palette[] = [
     ground: '#e23a2e',
     word: '#ee4c3f',
     run: '#9fe0ff',
+    sign: '#c3231a',
     marbles: [
       ['#ffd84a', '#ffffff'],
       ['#ffffff', '#e23a2e'],

@@ -4,11 +4,27 @@ import type { MeshData } from '../core/geometry.ts';
 export interface RenderMesh {
   /** Three corners per triangle, x y z. */
   positions: Float32Array;
+  /** x, y, z and the part, four bytes per corner. */
   normals: Int8Array;
 }
 
+/** Joins the parts to one mesh. The fourth byte of a normal says which part it belongs to. */
+export function shade(parts: (MeshData | null)[]): RenderMesh {
+  const shaded = parts.flatMap((mesh, i) => (mesh ? [shadePart(mesh, i)] : []));
+  const count = shaded.reduce((sum, p) => sum + p.positions.length / 3, 0);
+  const positions = new Float32Array(count * 3);
+  const normals = new Int8Array(count * 4);
+  let at = 0;
+  for (const p of shaded) {
+    positions.set(p.positions, at * 3);
+    normals.set(p.normals, at * 4);
+    at += p.positions.length / 3;
+  }
+  return { positions, normals };
+}
+
 /** Corner normals that are smooth on curved faces and sharp at edges. */
-export function shade(mesh: MeshData, creaseDegrees = 34): RenderMesh {
+function shadePart(mesh: MeshData, part: number, creaseDegrees = 34): RenderMesh {
   const { positions: v, indices } = mesh;
   const triangles = indices.length / 3;
   const face = new Float32Array(triangles * 3);
@@ -68,6 +84,7 @@ export function shade(mesh: MeshData, creaseDegrees = 34): RenderMesh {
     normals[i * 4] = Math.round((nx / len) * 127);
     normals[i * 4 + 1] = Math.round((ny / len) * 127);
     normals[i * 4 + 2] = Math.round((nz / len) * 127);
+    normals[i * 4 + 3] = part * 127;
   }
   return { positions, normals };
 }

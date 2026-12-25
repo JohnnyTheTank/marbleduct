@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
+import type { Parts } from './generate.ts';
 import type { MeshData } from './geometry.ts';
 
 export interface ExportPart {
@@ -6,6 +7,13 @@ export interface ExportPart {
   mesh: MeshData;
   /** Display colour as #RRGGBB. */
   color: string;
+}
+
+/** The parts of a run, ready for `to3mf`. */
+export function exportParts(word: string, parts: Parts, colors: [string, string]): ExportPart[] {
+  const out = [{ name: `Marble run "${word}"`, mesh: parts.run, color: colors[0] }];
+  if (parts.letters) out.push({ name: `Letters "${word}"`, mesh: parts.letters, color: colors[1] });
+  return out;
 }
 
 export interface ExportInfo {

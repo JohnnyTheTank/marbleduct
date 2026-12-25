@@ -16,7 +16,10 @@ const { page, problems, close } = await openPage({
   height,
   scale: Number(scale ?? 2),
   headless: !inWindow,
-  args: inWindow ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'],
+  args:
+    inWindow || process.argv.includes('--capped')
+      ? []
+      : ['--disable-gpu-vsync', '--disable-frame-rate-limit'],
 });
 await playable(page);
 

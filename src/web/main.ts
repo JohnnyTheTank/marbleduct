@@ -1,6 +1,7 @@
 import './style.css';
 import type { SizeId } from '../core/params.ts';
 import { normalizeSeed } from '../core/rng.ts';
+import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
 import { aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
 import { type Palette, paletteFor } from './palettes.ts';
 import { Poster } from './poster.ts';
@@ -102,7 +103,7 @@ let lastKey = '';
 function grow(): void {
   const { word, size, marble: d } = settings();
   if (!normalizeSeed(word)) return;
-  const key = `${normalizeSeed(word)}/${size}/${d}`;
+  const key = `${word}/${size}/${d}`;
   if (key === lastKey) return;
   lastKey = key;
   request++;
@@ -123,6 +124,7 @@ function describe(): string {
     length: decimal(current.length / 1000, 2),
     size: current.dimensions.map((x) => Math.ceil(x)).join(' × '),
     volume: Math.round(current.volume / 1000),
+    marbles: TEST_MARBLES,
     time: decimal(firstTime, 1),
   });
 }
@@ -152,7 +154,11 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
     case 'trial':
       if (trials === 0) firstTime = data.trial.time;
       trials++;
-      if (trials < 7) say(() => t('testing', { n: trials + 1 }));
+      if (trials < TRIALS.length) {
+        const { id } = TRIALS[trials];
+        const n = trials + 1;
+        say(() => t('testing', { n, of: TRIALS.length, name: t(`test_${id}`) }));
+      }
       break;
     case 'rejected':
       say(() => t('rejected'));
@@ -206,14 +212,18 @@ ride.addEventListener('click', () => {
   }
   stage.ride();
   ride.setAttribute('aria-pressed', 'true');
+  document.body.classList.add('riding');
   drop();
 });
-stage.onRideEnd = () => ride.setAttribute('aria-pressed', 'false');
+stage.onRideEnd = () => {
+  ride.setAttribute('aria-pressed', 'false');
+  document.body.classList.remove('riding');
+};
 
 download.addEventListener('click', async () => {
   download.disabled = true;
   const thumbnail = await stage.snapshot();
-  ask({ type: 'export', id: request, color: palette.run, thumbnail }, [
+  ask({ type: 'export', id: request, colors: [palette.run, palette.sign], thumbnail }, [
     thumbnail.buffer as ArrayBuffer,
   ]);
 });

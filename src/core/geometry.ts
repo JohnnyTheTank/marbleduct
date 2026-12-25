@@ -9,7 +9,13 @@
 import { clamp, cos, dist, lerp, PI, sin, TAU } from './dmath.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import type { TrackSpec } from './params.ts';
-import { funnelSurface, HOPPER_HEIGHT, HOPPER_RADIUS } from './planner.ts';
+import {
+  FINISH_WALL,
+  funnelSurface,
+  HOPPER_FLARE,
+  HOPPER_HEIGHT,
+  HOPPER_RADIUS,
+} from './planner.ts';
 import type { FunnelInfo, HelixInfo, Piece, Plan, Sample } from './types.ts';
 
 type V2 = [number, number];
@@ -20,7 +26,6 @@ const FOOT_HALF = 6.5;
 /** Spacing and storey height of the arcades. */
 const ARCH_PITCH = 26;
 const STOREY = 46;
-const FINISH_WALL = 14;
 
 export interface MeshData {
   positions: Float32Array;
@@ -582,10 +587,12 @@ function start(
   plan: Plan,
   t: TrackSpec,
 ): void {
-  const { x, y, z } = plan.start;
+  const { x, y, z, hopper } = plan.start;
   const top = z + HOPPER_HEIGHT;
   const outer = HOPPER_RADIUS + 1.8;
-  const tip = z - t.ro * Math.SQRT2;
+  const brim = top - 5;
+  const flare = brim - HOPPER_FLARE;
+  const tip = flare - t.ro;
   add(
     lathe(
       k,
@@ -595,30 +602,57 @@ function start(
         [6, FOOT],
         [3, FOOT],
         [3, tip + 3],
-        [t.ro, tip + t.ro],
-        [t.ro, z + 2],
-        [outer, z + 2 + outer - t.ro],
-        [outer, top],
-        [0, top],
+        [t.ro, flare],
+        [t.ro, z],
+        [0, z],
       ],
       x,
       y,
     ),
   );
-  cut(
-    lathe(
-      k,
-      [
-        ...roundEnd(t.rc, z),
-        [t.rc, z + 3],
-        [HOPPER_RADIUS, z + 3 + HOPPER_RADIUS - t.rc],
-        [HOPPER_RADIUS, top + 1],
-        [0, top + 1],
-      ],
-      x,
-      y,
-    ),
+  add(cone(k, [x, y, flare, t.ro], [hopper.x, hopper.y, brim, outer]));
+  add(disc(k, hopper.x, hopper.y, brim, top, outer));
+  cut(lathe(k, [...roundEnd(t.rc, z), [t.rc, z + 3.1], [0, z + 3.1]], x, y));
+  const slope = top - 3;
+  const mouth = t.rc + 1.2;
+  cut(cone(k, [x, y, z, t.rc], [x, y, z + 3, mouth]));
+  cut(cone(k, [x, y, z + 3, mouth], [hopper.x, hopper.y, slope, HOPPER_RADIUS]));
+  cut(disc(k, hopper.x, hopper.y, slope - 0.05, top + 1, HOPPER_RADIUS));
+}
+
+function disc(
+  k: ManifoldToplevel,
+  x: number,
+  y: number,
+  z0: number,
+  z1: number,
+  r: number,
+): Manifold {
+  return lathe(
+    k,
+    [
+      [0, z0],
+      [r, z0],
+      [r, z1],
+      [0, z1],
+    ],
+    x,
+    y,
   );
+}
+
+/** A cone between two horizontal circles [x, y, z, radius] that need not be above each other. */
+function cone(
+  k: ManifoldToplevel,
+  a: [number, number, number, number],
+  b: [number, number, number, number],
+): Manifold {
+  const low = disc(k, a[0], a[1], a[2], a[2] + 0.01, a[3]);
+  const high = disc(k, b[0], b[1], b[2] - 0.01, b[2], b[3]);
+  const hull = k.Manifold.hull([low, high]);
+  low.delete();
+  high.delete();
+  return hull;
 }
 
 function finish(
