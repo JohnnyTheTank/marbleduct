@@ -9,6 +9,7 @@
 import { dist, lerp, square } from './dmath.ts';
 import { Arena, FOOT_HALF, fromMesh, type MeshData, sweep, toMesh, type V2 } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
+import type { TrackSpec } from './params.ts';
 import { FINISH_WALL, funnelSurface, NAMEPLATE_DEPTH } from './planner.ts';
 import type { FunnelInfo, Plan, Sample, SwitchInfo } from './types.ts';
 
@@ -45,6 +46,8 @@ const WIDE = 244;
 const REST = 60;
 /** Room on the bed that two joined ends need around the middle of a seam. */
 const JOINT_ROOM = 15;
+/** Height that the rail below the channel takes up below the wall's upper edge, at most and at least. */
+const RAIL_ROOM = { most: 16.2, least: 11.2 };
 
 /** The zones of a run in the order in which their parts are put together, the finish first. */
 export function zonesOf(plan: Plan): Zone[] {
@@ -65,7 +68,8 @@ export function zonesOf(plan: Plan): Zone[] {
    * and the last bit before a funnel is open to the bowl. */
   const ahead = ({ funnel: f }: Feature) =>
     f ? 9 + Math.sqrt(square(f.r) - square(Math.max(0, f.r - 2 * plan.track.ro))) : 11;
-  const cutIn = (lo: number, hi: number, wish: number) => bestSeam(seams, lo, hi, wish);
+  const cutIn = (lo: number, hi: number, wish: number, far = lo) =>
+    bestSeam(seams, lo, hi, wish, far);
 
   // Cuts from the start to the finish, each with the kind of the stretch before it.
   const stretches: Stretch[] = [];
@@ -98,7 +102,16 @@ export function zonesOf(plan: Plan): Zone[] {
       return;
     }
     const a = cutIn(f.to, f.to + gap * 0.35, f.to + 4) ?? f.to + 4;
-    const b = cutIn(Math.min(until - gap * 0.4, before), before, before) ?? before;
+    const b = cutIn(Math.min(until - gap * 0.4, before), before, before, a + REST / 2) ?? before;
+    const isHeld = (s: number) => seams.some((p) => p.s === s && p.held);
+    if (!isHeld(b)) {
+      // Better one seam that holds than two of which one does not.
+      const cut = cutIn(f.to, before, before);
+      if (cut && isHeld(cut)) {
+        stretches.push({ kind: f.kind, to: cut, feature: f });
+        return;
+      }
+    }
     stretches.push({ kind: f.kind, to: a, feature: f }, { kind: 'track', to: b });
   });
   const lastFeature = features[features.length - 1];
@@ -178,9 +191,8 @@ function halved(plan: Plan, seams: Spot[], from: number, stretch: Stretch): Stre
     ({ s }) =>
       s > from + REST && s < to - REST && !(feature && s > feature.from - 11 && s < feature.to),
   );
-  const good = free.filter((p) => p.room > JOINT_ROOM);
   // As close to the middle as it can be, if possible where both halves are narrow enough.
-  const spots = good.length > 0 ? good : free;
+  const { spots } = firmest(free);
   const above = (s: number) => feature !== undefined && feature.to <= s;
   const fine = spots.filter(
     ({ s }) =>
@@ -209,6 +221,8 @@ interface Spot {
   s: number;
   /** Free ground around the wall here, up to the nearest thing that is not this track. */
   room: number;
+  /** Whether there is room for a rail below the channel, or no need for one so close to the bed. */
+  held: boolean;
 }
 
 /** Places where the track can be cut: level going, and what they have around them on the bed. */
@@ -216,6 +230,9 @@ function seamSpots(plan: Plan): Spot[] {
   const { track: t } = plan;
   const all = plan.pieces.flatMap((p) => [...p.chunks.flat(), ...(p.lane ?? [])]);
   const out: Spot[] = [];
+  // Right below stairs, the slot for a rail would cut into the last step.
+  const steps = plan.pieces.filter((p) => p.sink).map((p) => p.chunks[p.chunks.length - 1]);
+  const ends = steps.map((line) => line[line.length - 1].s);
   for (const p of plan.pieces) {
     if (!['straight', 'curve', 'wave', 'finish'].includes(p.kind)) continue;
     for (const a of p.chunks.flat()) {
@@ -232,20 +249,75 @@ function seamSpots(plan: Plan): Spot[] {
       }
       const { start } = plan;
       room = Math.min(room, dist(a.x, a.y, start.x, start.y) - 6);
-      out.push({ s: a.s, room });
+      if (ends.some((s) => a.s > s - 0.01 && a.s < s + 6)) room = Math.min(room, JOINT_ROOM);
+      out.push({ s: a.s, room, held: isLow(plan, a) || railDepth(plan, a) > 0 });
     }
   }
   return out;
 }
 
-/** The spot closest to the wish that leaves room for a joint, else the one with the most room. */
-function bestSeam(spots: Spot[], lo: number, hi: number, wish: number): number | null {
-  const near = spots.filter((p) => p.s >= lo - 0.01 && p.s <= hi + 0.01);
-  if (near.length === 0) return null;
-  const good = near.filter((p) => p.room > JOINT_ROOM);
-  if (good.length > 0)
-    return good.reduce((a, b) => (Math.abs(b.s - wish) < Math.abs(a.s - wish) ? b : a)).s;
-  return near.reduce((a, b) => (b.room > a.room ? b : a)).s;
+/** The spots with room for all of a joint, else those where the ends hold each other, else all. */
+function firmest(spots: Spot[]): { firm: boolean; spots: Spot[] } {
+  const held = spots.filter((p) => p.held);
+  const good = held.filter((p) => p.room > JOINT_ROOM);
+  if (good.length > 0) return { firm: true, spots: good };
+  return { firm: false, spots: held.length > 0 ? held : spots };
+}
+
+/**
+ * The spot closest to the wish that leaves room for a joint, else the one with the most room. If the
+ * ends would not hold each other anywhere, it may also lie before the stretch, down to `far`.
+ */
+function bestSeam(all: Spot[], lo: number, hi: number, wish: number, far: number): number | null {
+  const within = (from: number) => all.filter((p) => p.s >= from - 0.01 && p.s <= hi + 0.01);
+  const closest = (spots: Spot[]) =>
+    spots.reduce((a, b) => (Math.abs(b.s - wish) < Math.abs(a.s - wish) ? b : a)).s;
+  const { firm, spots } = firmest(within(lo));
+  if (firm) return closest(spots);
+  if (!spots.some((p) => p.held)) {
+    const held = within(Math.min(lo, far)).filter((p) => p.held);
+    if (held.length > 0) return closest(held);
+  }
+  return spots.length > 0 ? spots.reduce((a, b) => (b.room > a.room ? b : a)).s : null;
+}
+
+/** Close to the bed, the feet hold just as well as a rail below the channel. */
+const isLow = ({ track }: Plan, at: Sample) => at.z < track.keel + 7;
+
+/** How far below the centre line the slot for the rail at a seam reaches, or 0 without room for one. */
+export function railDepth(plan: Plan, at: Sample): number {
+  const { keel } = plan.track;
+  const deep = Math.min(keel + RAIL_ROOM.most, freeBelow(plan, at));
+  return deep < keel + RAIL_ROOM.least || isLow(plan, at) ? 0 : deep;
+}
+
+/** Free height below a place on the track: down to what lower tracks keep to themselves. */
+function freeBelow(plan: Plan, at: Sample): number {
+  const { track: t, pieces, finish } = plan;
+  /** Half the width of the joint. */
+  const reach = 6.5;
+  const spare = 0.5;
+  let free = Number.POSITIVE_INFINITY;
+  const below = (x: number, y: number, r: number, top: number) => {
+    if (top < at.z && dist(at.x, at.y, x, y) < r + reach + spare)
+      free = Math.min(free, at.z - top - spare);
+  };
+  // As wide and as high as a zone claims it, gable and all.
+  const half = t.ro + SLACK + spare;
+  for (const { chunks, lane, funnel: f, fork } of pieces) {
+    for (const q of [...chunks.flat(), ...(lane ?? [])]) {
+      const drop = at.z - q.z;
+      if (drop <= 0 || (Math.abs(at.s - q.s) < 34 && drop < t.clear * 0.5)) continue;
+      const beside = Math.max(0, dist(at.x, at.y, q.x, q.y) - reach);
+      if (beside > half) continue;
+      const roof = Math.max(q.wl, q.wr) + half - beside;
+      free = Math.min(free, drop - Math.min(ceilingOf(t), roof) - spare);
+    }
+    if (f) below(f.cx, f.cy, f.r + 1.8, f.z + funnelSurface(f.r, f.hole) + 11.5);
+    if (fork) below(fork.x, fork.y, 9, fork.z + t.rc * 0.7);
+  }
+  below(finish.x, finish.y, finish.r + 2, FINISH_WALL);
+  return free;
 }
 
 /** The main track between two distances, in pieces without a jump. */
@@ -305,6 +377,9 @@ function stretch(line: Sample[], d: number): Sample[] {
   return [on(line[1], line[0]), ...line, on(line[line.length - 2], line[line.length - 1])];
 }
 
+/** Height of the gable over a channel: as much as the one above can spare. The rest is a short bridge. */
+const ceilingOf = (t: TrackSpec) => t.clear - t.rc - 1.2;
+
 /**
  * All that belongs to a zone if nobody had it before: its channel and everything below. With a `gap`
  * it is what the zones above have to keep clear of, under a gable, so that they print over it.
@@ -321,8 +396,7 @@ export function claim(
   const add = (m: Manifold) => solids.push(arena.keep(m));
   // Round things are built with many corners, so a little more than their size is claimed.
   const half = t.ro + SLACK + gap;
-  // As much height as the channel above can spare. The rest is a short bridge.
-  const ceiling = t.clear - t.rc - 1.2;
+  const ceiling = ceilingOf(t);
   const profile = (p: Sample): V2[] => {
     if (gap === 0)
       return [

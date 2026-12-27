@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { type SwitchBench, SwitchTrack, switchBench } from '../scripts/switch-bench.ts';
 import { loadKernel } from '../src/core/kernel.ts';
-import { standing } from '../src/core/make.ts';
+import { MAKING, standing } from '../src/core/make.ts';
 import { trackSpec } from '../src/core/params.ts';
 import { moved } from '../src/core/pose.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
@@ -36,6 +36,13 @@ describe.each([14, 16, 20])('switch for marbles of %i mm', (diameter) => {
       track.world.free();
     }
   });
+});
+
+it.each([0.1, 0.4])('the test piece fits together with a gap of %f mm', async (gap) => {
+  const [k, { bodies }] = await Promise.all([loadKernel(), testPiece(16, { ...MAKING, gap })]);
+  expect(fitErrors(k, bodies)).toEqual([]);
+  for (const { mesh, down } of bodies)
+    expect(checkPrint(moved(mesh, down)).worstOverhang).toBeLessThan(5);
 });
 
 describe.each([12, 14, 15, 16, 17, 18, 20])('test piece for marbles of %i mm', (marble) => {

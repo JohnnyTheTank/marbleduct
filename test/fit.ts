@@ -11,6 +11,20 @@ import { openEdges } from './shapes.ts';
 const CRUMB = 0.05;
 /** Heights in mm over which a part has to come off the ones below it. */
 const LIFTS = [0.5, 2, 6, 15, 40, 90, 160];
+/** So far, in mm, nothing may be moved sideways once it is in its place: it has to hold without glue. */
+const PLAY = 1;
+/** What a part runs into at least when it is held, in mm³. Those that are held run into 4 and more. */
+const HOLD = 2;
+/** The same for the sign, which is much smaller. */
+const STOP = 0.3;
+/** Angles in degrees: over one of them, a part that is tipped has to jam. */
+const TIPS = [1, 2, 3];
+/** What only falls beyond this angle stands by itself, in degrees. */
+const STEADY = 30;
+/** A part that runs into less than this could still slip away right beside that direction, in mm³. */
+const FIRM = 40;
+
+type V3 = [number, number, number];
 
 const bounds = ({ positions: p }: MeshData) => {
   const min = [1e9, 1e9, 1e9];
@@ -22,13 +36,57 @@ const bounds = ({ positions: p }: MeshData) => {
   return { min, max };
 };
 
-function shared(a: Manifold, b: Manifold, shift: [number, number, number] = [0, 0, 0]): number {
+function shared(a: Manifold, b: Manifold, shift: V3 = [0, 0, 0]): number {
   const there = b.translate(shift);
   const both = a.intersect(there);
   const volume = both.volume();
   there.delete();
   both.delete();
   return volume;
+}
+
+/** Where the weight of a body is, if it is solid. */
+function centreOf({ positions: p, indices }: MeshData): V3 {
+  const sum = [0, 0, 0];
+  let volume = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
+    const v =
+      p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) +
+      p[a + 1] * (p[b + 2] * p[c] - p[b] * p[c + 2]) +
+      p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+    volume += v;
+    for (let j = 0; j < 3; j++) sum[j] += (v * (p[a + j] + p[b + j] + p[c + j])) / 4;
+  }
+  return [sum[0] / volume, sum[1] / volume, sum[2] / volume];
+}
+
+/**
+ * Directions, in degrees, in which a part can be tipped over the edge of its foot until it falls. Low
+ * and wide parts may lift out of their joint on the way: they stand by themselves.
+ */
+function tipWays(below: Manifold, part: Manifold, mesh: MeshData): number[] {
+  const { positions: p } = mesh;
+  const floor = bounds(mesh).min[2];
+  const foot: number[][] = [];
+  for (let i = 0; i < p.length; i += 3) if (p[i + 2] < floor + 0.05) foot.push([p[i], p[i + 1]]);
+  const [x, y, z] = centreOf(mesh);
+  return Array.from({ length: 16 }, (_, i) => i * 22.5).filter((degrees) => {
+    const h = (degrees * Math.PI) / 180;
+    const far = ([a, b]: number[]) => a * Math.cos(h) + b * Math.sin(h);
+    const edge = foot.reduce((a, b) => (far(b) > far(a) ? b : a));
+    const falls = (Math.atan2(far(edge) - far([x, y]), z - floor) * 180) / Math.PI;
+    if (falls > STEADY) return false;
+    const there = part.translate([-edge[0], -edge[1], -floor]).rotate([0, 0, -degrees]);
+    const jams = TIPS.some((angle) => {
+      const tipped = there.rotate([0, angle, 0]).rotate([0, 0, degrees]);
+      const volume = shared(below, tipped, [edge[0], edge[1], floor]);
+      tipped.delete();
+      return volume > HOLD;
+    });
+    there.delete();
+    return !jams;
+  });
 }
 
 /** Everything that is wrong with the bodies, in words. */
@@ -71,8 +129,78 @@ export function fitErrors(k: ManifoldToplevel, bodies: readonly Body[]): string[
           break;
         }
       }
+    if (at === 0) return;
+    const below = k.Manifold.union(parts.slice(0, at).map((j) => solids[j]));
+    const loose = looseWays((x, y) => shared(below, solids[i], [x, y, 0]));
+    if (loose.length > 0) errors.push(`${names[i]} can be pushed away towards ${loose.join(', ')}`);
+    const tips = tipWays(below, solids[i], bodies[i].mesh);
+    if (tips.length > 0) errors.push(`${names[i]} can be tipped over towards ${tips.join(', ')}`);
+    below.delete();
   });
+  const signs = solids.filter((_, i) => bodies[i].kind === 'sign');
+  if (signs.length > 0) {
+    const sign = k.Manifold.union(signs);
+    errors.push(...signErrors(solids[parts[0]], sign));
+    sign.delete();
+  }
   for (const s of solids) s.delete();
+  return errors;
+}
+
+/**
+ * Directions on the table, in degrees, in which something can be pushed away. `meets` tells what it
+ * runs into. Guides alone leave one narrow way out, so wherever little is in the way, the search goes on
+ * to where there is even less.
+ */
+export function looseWays(meets: (x: number, y: number) => number): number[] {
+  const at = (degrees: number) => {
+    const h = (degrees * Math.PI) / 180;
+    return meets(Math.cos(h) * PLAY, Math.sin(h) * PLAY);
+  };
+  const found = new Map<number, number>();
+  const volumeAt = (degrees: number) => {
+    const volume = found.get(degrees) ?? at(degrees);
+    found.set(degrees, volume);
+    return volume;
+  };
+  for (const start of Array.from({ length: 8 }, (_, i) => i * 45)) {
+    if (volumeAt(start) >= FIRM) continue;
+    let best = start;
+    for (let step = 22.5; step > 0.5; step /= 2)
+      for (const beside of [(best - step + 360) % 360, (best + step) % 360])
+        if (volumeAt(beside) < volumeAt(best)) best = beside;
+  }
+  const loose = [...found].flatMap(([degrees, volume]) => (volume < HOLD ? [degrees] : []));
+  return loose.map(Math.round).sort((a, b) => a - b);
+}
+
+/** Whether the sign, frame and letters together, gets into its desk, and stays there. */
+export function signErrors(desk: Manifold, sign: Manifold): string[] {
+  /** What it meets after it has moved to the right, up the slope, and away from it. */
+  const meets = (right: number, up: number, out: number) =>
+    shared(desk, sign, [right, (up - out) * Math.SQRT1_2, (up + out) * Math.SQRT1_2]);
+  const slides = (far: number) =>
+    [0.5, 2, 5, 8, 12, 18].every((u) => u > far || meets(0, u, 0) < CRUMB);
+  const lifts = (from: number) => [1, 5, 20].every((n) => meets(0, from, n) < CRUMB);
+  // All the way up the slope, or out of a shorter border and then off the desk.
+  const free = slides(18) || [8, 4].some((u) => slides(u) && lifts(u));
+  const errors = free ? [] : ['the sign does not get into its desk'];
+  const pushes = {
+    out: [0, 0, PLAY],
+    left: [-PLAY, 0, 0],
+    right: [PLAY, 0, 0],
+    down: [0, -PLAY, 0],
+  };
+  for (const [name, [right, up, out]] of Object.entries(pushes))
+    if (meets(right, up, out) < STOP) errors.push(`the sign can be pushed ${name}`);
+  // Its upper edge could come out alone, around the lower one, all the more if it is raised a little.
+  const { min } = sign.boundingBox();
+  const low = sign.translate([0, -min[1], -min[2]]);
+  const tipped = low.rotate([15, 0, 0]);
+  const up = PLAY * Math.SQRT1_2;
+  if (shared(desk, tipped, [0, min[1] + up, min[2] + up]) < STOP)
+    errors.push('the sign can tip out');
+  for (const m of [low, tipped]) m.delete();
   return errors;
 }
 

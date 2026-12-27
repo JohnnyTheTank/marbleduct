@@ -124,9 +124,9 @@ node dist-cli/cli.js Emma --size m --colours "red, cobalt blue, jade white"
 ```text
 Planned  0.86 m of track, 14 pieces
 Built    188 × 202 × 140 mm
-Proven   9 of 9 marbles arrived, the first after 5.5 s
-Print 1  Red: 1 Finish, 3 Track, Frame of the sign; about 132 g and 5.7 h
-Print 2  Jade White: 2 Switch, Letters; about 50 g and 2.4 h
+Proven   9 of 9 marbles arrived, the first after 5.6 s
+Print 1  Red: 1 Finish, 3 Track, Frame of the sign; about 134 g and 5.7 h
+Print 2  Jade White: 2 Switch, Letters; about 52 g and 2.4 h
 Print 3  Cobalt Blue: 4 Funnel, Flipper; about 71 g and 3.3 h
 Wrote    marbleduct-emma-m.zip
 ```
@@ -137,11 +137,11 @@ Wrote    marbleduct-emma-m.zip
 
 Two walls, 15 % infill, 0.2 mm layers, no supports. PLA is fine.
 
-- **Print the test piece first.** It has a joint and the switch, takes 1 h 47 min and 39 g, and shows whether the
+- **Print the test piece first.** It has a joint and the switch, takes about 1 h 50 min and 40 g, and shows whether the
   parts fit on your printer, whether the flipper turns freely and whether your marbles are the right size. The page
   has it under "How it works", on the command line it is `node dist-cli/cli.js --test-piece`.
-- **Plug the parts together in the order of the instructions.** Each one comes down from above. If they sit too
-  tight or too loose, change the gap by a tenth of a millimetre.
+- **Plug the parts together in the order of the instructions.** Each one comes down from above and locks into the one
+  before, so you need no glue. If they sit too tight or too loose, change the gap by a tenth of a millimetre.
 - **The small loose part is the flipper** of the switch. Put it on the pin where the track parts, with the
   long tongue pointing uphill. It has to turn freely.
 - **Drop marbles one or two at a time.** That is what the runs are tested for.
@@ -153,6 +153,8 @@ These runs were sliced with Bambu Studio's standard profile:
 | Pont du Gard | small  | A1 mini | 3      | 5 h 46 min  | 135 g    |
 | Emma         | medium | A1      | 3      | 11 h 8 min  | 253 g    |
 | aqueduct     | large  | A1      | 3      | 14 h 44 min | 311 g    |
+
+That was before the parts got their rails, which add about 1 % to both.
 
 Page and command line estimate weight and time of every print. The formula was fitted to eight sliced prints, from
 the test piece to a whole run. It is within 3 % of them for the weight and within 6 % for the time.
@@ -167,8 +169,8 @@ if you can.
 
 The track is planned backwards, from the finish up to the hopper, and the best of up to 64 plans becomes one
 watertight solid. No surface leans out further than a printer can handle, and every crossing is an arch. Then the
-solid is cut into parts that lift off upwards, their edges are softened, and nine simulated marbles have to make it
-to the finish, joints included.
+solid is cut into parts that lock into each other and only lift off upwards, their edges are softened, and nine
+simulated marbles have to make it to the finish, joints included.
 
 **[Read how it works](docs/how-it-works.md)**: how the planner gets out of dead ends, why crossings turn into
 arches by themselves, how a run comes apart without a screw, what it took to stop the switch from jamming, and why
@@ -204,6 +206,10 @@ Several marbles at once, on 90 runs of all sizes:
 A handful poured in at once wedges in the hopper of almost every other run. The outlet is only 1.3 marbles wide, and
 none of the hopper shapes on the test bench got rid of it. On the page a small tap frees them. On your desk that is
 your finger.
+
+All of these tests were made before the parts got the rails that hold them without glue. The tracks are still planned
+the same way. Another 72 runs in all four sizes were tested with the rails: all of them made it, and none of their parts
+can be pushed away from the others.
 
 ## Prior art
 

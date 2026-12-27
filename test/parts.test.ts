@@ -10,12 +10,13 @@ import { fromMesh } from '../src/core/geometry.ts';
 import { layerAbove, titlesOf } from '../src/core/guide.ts';
 import { loadKernel, type ManifoldToplevel } from '../src/core/kernel.ts';
 import { MAKING, type Making } from '../src/core/make.ts';
-import { paint } from '../src/core/paint.ts';
+import { LETTERS, paint } from '../src/core/paint.ts';
 import type { SizeId } from '../src/core/params.ts';
 import { layOut } from '../src/core/plates.ts';
 import { around, follow, moved, rotate } from '../src/core/pose.ts';
 import { printsOf, stripeHeights } from '../src/core/prints.ts';
-import { fitErrors, layoutErrors } from './fit.ts';
+import { zonesOf } from '../src/core/split.ts';
+import { fitErrors, layoutErrors, looseWays } from './fit.ts';
 import { box } from './shapes.ts';
 
 const SPOOLS = ['10402', '10604', '10100'].map(filament);
@@ -63,7 +64,8 @@ describe.each<[string, SizeId, Partial<Making>]>([
     const after = run.bodies
       .filter((b) => b.kind === 'part')
       .reduce((sum, b) => sum + sharpLength(b.mesh), 0);
-    expect(after / before).toBeLessThan(0.12);
+    // Most of what is left are short edges inside the joints: too little room there to cut them off.
+    expect(after / before).toBeLessThan(0.15);
   });
 });
 
@@ -71,10 +73,30 @@ describe.each<[string, SizeId, string]>([
   ['seed 150', 'm', 'guides beside a bowl that a later part comes close to'],
   ['seed 141', 'l', 'a foot that reaches into the room of a later part'],
   ['seed 47', 's', 'a pit with walls that lean inwards'],
+  ['seed 13', 'l', 'a spiral with too little height above it for a joint'],
 ])('%s in size %s', (word, size, what) => {
   it(`fits together in spite of ${what}`, async () => {
     const run = await generate(word, { size, colours: paintAll(word) });
     expect(run.bodies.filter((b) => b.kind === 'part').length).toBeGreaterThan(1);
+    expect(fitErrors(k, run.bodies)).toEqual([]);
+    run.maker.free();
+  }, 60_000);
+});
+
+describe('the hold of a part', () => {
+  it('is not enough if there is one narrow way out', () => {
+    // Like guides, and a slot that has lost its lips: 100 mm² on either side.
+    const channel = (heading: number, gap: number) => (x: number, y: number) =>
+      100 * Math.max(0, Math.abs(y * Math.cos(heading) - x * Math.sin(heading)) - gap);
+    for (const gap of [0.1, 0.01])
+      for (let degrees = 0; degrees < 180; degrees += 1)
+        expect(looseWays(channel((degrees * Math.PI) / 180, gap)).length).toBeGreaterThan(0);
+    expect(looseWays(() => 5)).toEqual([]);
+  });
+
+  it('is there for small marbles too, so no zones have to be joined', async () => {
+    const run = await generate('Berlin', { size: 's', marble: 12, colours: paintAll('Berlin') });
+    expect(run.zones.length).toBe(zonesOf(run.plan).length);
     expect(fitErrors(k, run.bodies)).toEqual([]);
     run.maker.free();
   }, 60_000);
@@ -91,6 +113,14 @@ describe('making something else of the same run', () => {
   it('is one part with one colour, letters and all', async () => {
     const bodies = await run.maker.make(MAKING, new Array(32).fill(0));
     expect(bodies.map((b) => b.kind)).toEqual(['part']);
+    expect(fitErrors(k, bodies)).toEqual([]);
+  });
+
+  it('takes the sign without glue, even if the desk is part of the whole run', async () => {
+    const colours = new Array(32).fill(0);
+    colours[LETTERS] = 1;
+    const bodies = await run.maker.make(MAKING, colours);
+    expect(bodies.map((b) => b.kind)).toEqual(['part', 'sign', 'sign']);
     expect(fitErrors(k, bodies)).toEqual([]);
   });
 

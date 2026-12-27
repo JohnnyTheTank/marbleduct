@@ -119,7 +119,7 @@ const en = {
   savedFlipper:
     'Saved. The small loose part is the flipper: put it on the pin where the track parts, tongue uphill.',
   savedPiece:
-    'Saved. The two halves should slide together by hand, and the flipper has to turn by its own weight.',
+    'Saved. The short piece of track should slide into the one with the switch from above, by hand, and the flipper has to turn by its own weight.',
   testPiece: 'Save the test piece',
   testPieceHint:
     'Not sure about your printer? Print the test piece first: two bits of track with a joint and a switch. It shows whether the parts fit, the flipper turns and your marbles roll.',
@@ -143,7 +143,7 @@ const en = {
     'Your word is the seed. It decides every curve, spiral, funnel and step, so the same word always grows the same run, on every computer. Only the colours are left to chance: the die mixes new ones, and a link keeps them.',
     'The planner starts at the finish and builds the track upwards, piece by piece. When it paints itself into a corner, it takes pieces back and tries again.',
     'Larger runs have a switch: a small flipper on a pin sends the marbles left and right in turn. Every marble sets it for the next one.',
-    'Then it is cut into parts, one print for each colour, so a single spool at a time is enough. Every part stands on its own feet, goes on from above and holds the next one between two guides. No surface leans out further than a printer can handle and every crossing is an arch, so nothing needs supports.',
+    'Then it is cut into parts, one print for each colour, so a single spool at a time is enough. Every part stands on its own feet, goes on from above and locks into the one before, without glue. No surface leans out further than a printer can handle and every crossing is an arch, so nothing needs supports.',
     'Before you see it finished, nine test marbles have rolled through the exact shapes in the files, joints included: off-centre, on rough and slippery plastic, bouncy, too small, too large, and two at the same time. If one of them gets lost, the run is thrown away.',
     'Print it with 0.2 mm layers, two walls and 15 % infill. Weight and time on the page are for these settings on a fast printer like the Bambu Lab A1. In parts, small and many medium runs fit a 180 mm bed. XXL is wider than a usual bed and only comes in parts. Then drop a glass marble into the hopper.',
   ],
@@ -267,7 +267,7 @@ const de: typeof en = {
   savedFlipper:
     'Gespeichert. Das kleine lose Teil ist der Weichenhebel: Steck ihn auf den Stift an der Gabelung, Zunge bergauf.',
   savedPiece:
-    'Gespeichert. Die beiden Hälften sollten sich von Hand zusammenschieben lassen, und der Hebel muss durch sein eigenes Gewicht schwenken.',
+    'Gespeichert. Das kurze Stück Strecke sollte sich von Hand von oben in das Stück mit der Weiche schieben lassen, und der Hebel muss durch sein eigenes Gewicht schwenken.',
   testPiece: 'Teststück speichern',
   testPieceHint:
     'Unsicher, ob dein Drucker das schafft? Drucke zuerst das Teststück: zwei Stücke Strecke mit einer Verbindung und einer Weiche. Daran siehst du, ob die Teile passen, der Hebel schwenkt und deine Murmeln rollen.',
@@ -291,7 +291,7 @@ const de: typeof en = {
     'Dein Wort ist der Startwert. Es bestimmt jede Kurve, jede Spirale, jeden Trichter und jede Stufe. Dasselbe Wort ergibt deshalb immer dieselbe Bahn, auf jedem Rechner. Nur die Farben sind Zufall: Der Würfel mischt neue, und ein Link behält sie.',
     'Geplant wird vom Ziel aus nach oben, Stück für Stück. Steckt die Planung fest, nimmt sie Teile zurück und versucht es anders.',
     'Größere Bahnen haben eine Weiche: Ein kleiner Hebel auf einem Stift schickt die Murmeln abwechselnd nach links und rechts. Jede Murmel stellt ihn für die nächste um.',
-    'Dann wird sie zerlegt, ein Druck für jede Farbe. So reicht immer eine einzige Spule. Jedes Teil steht auf eigenen Füßen, kommt von oben an seinen Platz und hält das nächste zwischen zwei Führungen. Keine Fläche hängt weiter über, als ein Drucker schafft, und jede Kreuzung ist ein Bogen. Stützen braucht also nichts davon.',
+    'Dann wird sie zerlegt, ein Druck für jede Farbe. So reicht immer eine einzige Spule. Jedes Teil steht auf eigenen Füßen, kommt von oben an seinen Platz und hakt sich ins vorige ein, ganz ohne Kleber. Keine Fläche hängt weiter über, als ein Drucker schafft, und jede Kreuzung ist ein Bogen. Stützen braucht also nichts davon.',
     'Bevor du sie fertig siehst, sind neun Testmurmeln durch genau die Formen in den Dateien gerollt, über alle Fugen hinweg: schräg eingeworfen, auf rauem und glattem Kunststoff, federnd, zu klein, zu groß und zwei auf einmal. Geht eine verloren, wird die Bahn verworfen.',
     'Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung. Gewicht und Zeit auf der Seite gelten dafür und für einen schnellen Drucker wie den Bambu Lab A1. In Teilen passen kleine und viele mittlere Bahnen auf ein 180-mm-Bett. XXL ist breiter als ein übliches Bett und geht deshalb nur in Teilen. Dann wirf eine Glasmurmel in den Trichter.',
   ],

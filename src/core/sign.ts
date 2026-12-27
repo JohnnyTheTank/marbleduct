@@ -23,6 +23,13 @@ const APART = WEB + 2 * 0.2 + 0.05;
 /** From the edges of the slope to those of the frame, and to the letters: its rim holds it together. */
 const INSET = 1.2;
 const RIM = INSET + 0.4 + WEB;
+/**
+ * The border around the desk that holds frame and letters without glue: how thick it is, and how far
+ * it reaches over the frame at the sides and at the bottom. At the top it is open.
+ */
+const LIP = { thick: 1.1, side: 1.5, low: 0.9 };
+/** So far up the slope the sides of the border reach if something is in the way of all of it. */
+const SHORT_LIPS = [8, 4];
 
 /** Characters of a text that the font cannot write, each once. */
 export function missingLetters(text: string): string[] {
@@ -111,8 +118,9 @@ export interface Sign {
 
 /**
  * The sign for a run in parts, without a change of filament: the letters stand on a plate of their own
- * colour, and a frame of the desk's colour with holes for them goes on top. Both lie in a pocket of the
- * desk. Everything but the pocket is drawn lying on the bed, the frame where it goes.
+ * colour, and a frame of the desk's colour with holes for them goes on top. Both slide down the slope
+ * of the desk, below a border that keeps them there without glue. Everything is drawn lying on the bed,
+ * the frame where it goes.
  */
 export interface Inlay {
   back: Manifold;
@@ -125,8 +133,8 @@ export interface Inlay {
   wells: (gap: number) => Manifold;
   /** The letters, to be joined with the back. */
   raised: Manifold;
-  /** In its place in the desk. */
-  pocket: (gap: number) => Manifold;
+  /** The part with the desk, with a bed for back and frame and the border that holds them. */
+  seat: (part: Manifold, gap: number) => Manifold;
   /** Puts something that lies on the bed into its place in the desk. */
   place: (lying: Manifold) => Manifold;
   /** The way back from there to the bed. */
@@ -192,27 +200,30 @@ export function buildSign(k: ManifoldToplevel, plan: Plan, text: string): Sign |
     turned.delete();
     return out;
   };
-  const board = (gap: number, height: number): Manifold => {
-    const [w, h] = [deskWidth - 4 + 2 * gap, slope - 2 * INSET + 2 * gap];
-    const cube = k.Manifold.cube([w, h, height]);
-    const out = cube.translate(-w / 2, INSET - gap, 0);
+  /** A board that lies on the bed: half its width, from where to where up the slope, and its height. */
+  const slab = (half: number, from: number, to: number, low: number, high: number): Manifold => {
+    const cube = k.Manifold.cube([2 * half, to - from, high - low]);
+    const out = cube.translate(-half, from, low);
     cube.delete();
     return out;
   };
+  const wide = deskWidth / 2 - 2;
+  const board = (height: number): Manifold => slab(wide, INSET, slope, 0, height);
+  const SURFACE = BACK + FRAME;
   /** The openings of the frame. */
   const openings = (gap: number): CrossSection => {
     // Webs that are too thin to print are left out.
-    const wide = placed.offset(gap + WEB / 2, 'Round', 2, 32);
-    const narrow = wide.offset(-WEB / 2, 'Round', 2, 32);
+    const grown = placed.offset(gap + WEB / 2, 'Round', 2, 32);
+    const narrow = grown.offset(-WEB / 2, 'Round', 2, 32);
     // The inside of an "o" would fall out of the frame, so it is open as well.
     const outer = narrow.toPolygons().filter((ring) => signedArea(ring) > 0);
-    for (const m of [wide, narrow]) m.delete();
+    for (const m of [grown, narrow]) m.delete();
     return k.CrossSection.nonZero(outer);
   };
   const tall = placed.extrude(FRAME + RAISED + 0.01);
-  const board1 = board(0, FRAME);
+  const board1 = board(FRAME);
   const inlay: Inlay = {
-    back: board(0, BACK),
+    back: board(BACK),
     frame: board1.translate(0, 0, BACK),
     raised: tall.translate(0, 0, BACK - 0.01),
     ink: placed,
@@ -241,10 +252,42 @@ export function buildSign(k: ManifoldToplevel, plan: Plan, text: string): Sign |
       { turn: [0, 0, 0, 1], shift: [-middle, -front, -TOE] },
       { turn: around([1, 0, 0], -PI / 4), shift: [0, 0, BACK + FRAME] },
     ),
-    pocket: (gap) => {
-      const deep = board(gap, 9);
-      const out = place(deep);
-      deep.delete();
+    seat: (part, gap) => {
+      const bin: Manifold[] = [];
+      const keep = (m: Manifold): Manifold => {
+        bin.push(m);
+        return m;
+      };
+      /** Puts something into its place, but only up to the height of the desk and behind its front. */
+      const onDesk = (lying: Manifold): Manifold => {
+        const cut = keep(keep(place(keep(lying))).trimByPlane([0, 0, -1], -FINISH_WALL));
+        return keep(cut.trimByPlane([0, 1, 0], front));
+      };
+      // What is above the desk may be in the way of the two boards.
+      const isFree = (reach: number): boolean => {
+        const way = keep(place(keep(slab(wide, INSET, slope + reach, 0, SURFACE + RAISED))));
+        return keep(way.intersect(bare)).volume() < 0.1;
+      };
+      const bed = slab(wide + gap, INSET - gap, slope + 4, 0, 9);
+      const bare = keep(part.subtract(onDesk(bed)));
+      const reach = [slope, ...SHORT_LIPS].find(isFree) ?? INSET + LIP.low;
+      const top = SURFACE + gap;
+      const border = slab(
+        deskWidth / 2,
+        -2,
+        reach < slope ? reach : slope + 4,
+        SURFACE - 0.5,
+        top + LIP.thick,
+      );
+      // Its front is upright, so that what carries the lip at the bottom stays thick enough.
+      const below = keep(slab(wide + gap, INSET - gap, slope + 9, 0, top)).trimByPlane(
+        [0, Math.SQRT1_2, -Math.SQRT1_2],
+        (INSET - SURFACE) * Math.SQRT1_2 - gap,
+      );
+      const window = slab(wide - LIP.side, INSET - gap + LIP.low, slope + 9, 0, 9);
+      const hollow = keep(keep(border).subtract(keep(below)));
+      const out = bare.add(onDesk(hollow.subtract(keep(window))));
+      for (const m of bin) m.delete();
       return out;
     },
   };

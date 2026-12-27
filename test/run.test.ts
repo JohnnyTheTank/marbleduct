@@ -1,5 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { soften } from '../src/core/edges.ts';
 import { estimate } from '../src/core/estimate.ts';
 import { toStl } from '../src/core/export.ts';
 import { type Order, printFile } from '../src/core/files.ts';
@@ -19,6 +20,7 @@ import { rollMarble } from '../src/core/sim.ts';
 import { TRIALS } from '../src/core/stress.ts';
 import { testPiece } from '../src/core/testpiece.ts';
 import type { Plan } from '../src/core/types.ts';
+import { signErrors } from './fit.ts';
 import { box, join, openEdges } from './shapes.ts';
 
 const WORD = 'Grüße & <Küsse> "3"';
@@ -138,6 +140,38 @@ describe('the sign', () => {
         freeSign(sign);
       }
   });
+
+  // The track may stand behind the desk if all of the run is one part. The shortest border, which needs
+  // a very long word, lets the sign tip out from a gap of 0.3 mm on.
+  it.each([
+    [undefined, 14, [0.1, 0.2, 0.4]],
+    [22, 7.8, [0.1, 0.2, 0.4]],
+    [18, 5, [0.1, 0.2]],
+  ])(
+    'stays in its desk without glue, with a wall %s mm behind the front',
+    async (far, top, gaps) => {
+      const k = await loadKernel();
+      const plan = planRun('sign', SIZES.s, trackSpec(16), 0) as Plan;
+      const { inlay, block } = buildSign(k, plan, 'Ägypten') as Sign;
+      const front = 1 - plan.size.footprint / 2;
+      const wall = k.Manifold.cube([200, 9, 60]).translate(-100, front + (far ?? 0), 0);
+      const part = far ? block.add(wall) : block;
+      // With soft edges, as they are printed.
+      const plate = soften(k, inlay.back, 0.3);
+      const rim = soften(k, inlay.frame, 0.4);
+      for (const gap of gaps) {
+        const seat = inlay.seat(part, gap);
+        // The border is as high as the way of the sign allows, and needs no supports.
+        expect(seat.subtract(part).boundingBox().max[2]).toBeCloseTo(top, 0);
+        const desk = soften(k, seat, 0.6);
+        const back = plate.subtract(inlay.wells(gap)).add(inlay.raised);
+        expect(signErrors(desk, inlay.place(back.add(rim.subtract(inlay.holes(gap)))))).toEqual([]);
+        const { worstOverhang, floating } = checkPrint(toMesh(desk));
+        expect(worstOverhang).toBeLessThan(1);
+        expect(floating).toEqual([]);
+      }
+    },
+  );
 
   it('tells which letters the font lacks', () => {
     expect(missingLetters('I ♥ Kyōto, 東京 ♥')).toEqual(['♥', '東', '京']);

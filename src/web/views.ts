@@ -39,10 +39,10 @@ export interface Arrangement {
 
 const shifted = (shift: V3): Turned => ({ turn: STILL.turn, shift });
 
-/** Direction in which something is put into its place, seen from there. */
+/** Direction in which something moves away when the run is taken apart. */
 function wayOut({ kind, down }: BodyInfo): V3 {
   if (kind !== 'sign') return [0, 0, 1];
-  // It lies on the bed the way it lies in the desk.
+  // Really it slides up its slope, but in front of the desk one sees it better.
   return rotate(inverse(down).turn, [0, 0, 1]);
 }
 

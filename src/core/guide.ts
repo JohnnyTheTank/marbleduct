@@ -37,9 +37,9 @@ const TEXT = {
       base: 'Lay down the base plate. If it comes in pieces, push their tabs into each other from above.',
       first: (name: string, base: boolean) =>
         `Put “${name}” ${base ? 'into its pocket in the plate' : 'on the table'}. Everything else follows from here.`,
-      sign: 'Lay the plate with the letters into the desk, then the frame over it, letters through the holes. A drop of glue keeps them there.',
+      sign: 'Lay the frame over the plate with the letters, letters through the holes. Slide both together from above down the slope of the desk, under its border. They stay there without glue.',
       next: (name: string) =>
-        `Lower “${name}” from above, until its foot clicks into the dovetails and its channel lies between the two guides.`,
+        `Slide “${name}” in from above, until it goes no further. Below the channel or at its foot, it locks into the part before and holds without glue.`,
       flipper:
         'Put the flipper on the pin where the track parts, tongue uphill. It has to swing by its own weight.',
       marble: 'Drop a marble into the hopper.',
@@ -78,9 +78,9 @@ const TEXT = {
       base: 'Leg die Grundplatte hin. Besteht sie aus mehreren Stücken, drück deren Nasen von oben ineinander.',
       first: (name: string, base: boolean) =>
         `Stell „${name}“ ${base ? 'in die Mulde der Platte' : 'auf den Tisch'}. Von hier aus geht es weiter.`,
-      sign: 'Leg die Platte mit den Buchstaben ins Pult und den Rahmen darüber, die Buchstaben durch die Löcher. Ein Tropfen Kleber hält beides fest.',
+      sign: 'Leg den Rahmen auf die Platte mit den Buchstaben, die Buchstaben durch die Löcher. Schieb beides zusammen von oben die Schräge des Pults hinunter, unter seinen Rand. Dort hält es ohne Kleber.',
       next: (name: string) =>
-        `Setz „${name}“ von oben ein, bis der Fuß in den Schwalbenschwänzen sitzt und die Rinne zwischen den beiden Führungen liegt.`,
+        `Schieb „${name}“ von oben ein, bis es nicht mehr weitergeht. Unter der Rinne oder am Fuß greift es ins vorige Teil und hält ohne Kleber.`,
       flipper:
         'Steck den Weichenhebel auf den Stift an der Gabelung, Zunge bergauf. Er muss durch sein eigenes Gewicht schwenken.',
       marble: 'Wirf eine Murmel in den Trichter am Start.',

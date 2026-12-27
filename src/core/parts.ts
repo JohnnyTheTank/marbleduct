@@ -1,14 +1,18 @@
 /**
- * Cuts a run into parts that are printed on their own and put together like a puzzle: the ends of two
- * parts hold each other with dovetails at the foot and with guides beside the channel. Everything goes
- * in from above, one part after the other, from the finish up to the start.
+ * Cuts a run into parts that are printed on their own and put together like a puzzle, without glue.
+ * Below the channel, the end of the upper part is a rail that slides into a slot of the lower one and
+ * stops it in every direction. Where there is no height for a rail, close to the bed or right above
+ * another track, the dovetails at the feet have heads like hammers and do that instead. Guides beside
+ * the channel keep the two ends in line. Everything goes in from above, one part after the other, from
+ * the finish up to the start.
  */
 
 import { cos, dist, sin } from './dmath.ts';
 import { Arena, type MeshData, OVERLAP, sweep, toMesh, type V2 } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
+import type { TrackSpec } from './params.ts';
 import { checkPrint, type Floating } from './printcheck.ts';
-import { between, claim, isWide, joinZones, type Zone } from './split.ts';
+import { between, claim, isWide, joinZones, railDepth, type Zone } from './split.ts';
 import type { Plan, Sample } from './types.ts';
 
 /** The place where two parts meet, seen in rolling direction: the upper part ends, the lower begins. */
@@ -20,6 +24,12 @@ interface Seam {
 
 /** How the ends of two parts hold each other. All of it can be lifted straight up. */
 const JOINT = {
+  /** The rail below the channel: length along the track, half its width. */
+  rail: 2.5,
+  wide: 4,
+  /** The walls of its slot, and the air between them and the channel above. */
+  wall: 1.8,
+  air: 0.6,
   /** The guides beside the channel: length on the lower part and on the upper one, thickness. */
   root: 5,
   reach: 5.5,
@@ -33,6 +43,8 @@ const JOINT = {
   neck: 1.7,
   head: 2.7,
   side: 6.1,
+  /** Half the width of their heads where there is no rail and they have to hold on their own. */
+  hammer: 3.1,
 };
 
 function seamAt(plan: Plan, s: number): Seam {
@@ -93,12 +105,13 @@ function guides(
       [inner, top],
     ];
   };
-  // Beside a bowl that the channel runs into, there is no wall to stand on. What is a guide and what
-  // is kept free for it must agree on that, so both of them ask at the same places.
+  // Beside a bowl that the channel runs into, there is no wall to stand on; below one there is. What
+  // is a guide and what is kept free for it must agree on that, so both ask at the same places.
   const bowls = plan.pieces.flatMap((p) => p.funnel ?? []);
   const sides = [1, -1].filter((side) =>
     near.every((p) =>
       bowls.every((f) => {
+        if (p.z < f.exitZ + t.ro) return true;
         const [x, y] = [p.x - sin(p.h) * side * t.ro, p.y + cos(p.h) * side * t.ro];
         return dist(x, y, f.cx, f.cy) > f.r + 1;
       }),
@@ -119,11 +132,122 @@ function guides(
   );
 }
 
+type V3 = [number, number, number];
+
+/** Puts corners of a solid into place: along the track from the seam, to the left, up from there. */
+const placing =
+  ({ x, y, z, h }: Sample) =>
+  ([u, v, w]: V3): V3 => [x + cos(h) * u - sin(h) * v, y + sin(h) * u + cos(h) * v, z + w];
+
+/** How far to the left the middle of the track is, `u` further on than the seam. */
+function bend({ at, line }: Seam, u: number): number {
+  const i = line.findIndex((p) => p.s >= at.s + u);
+  if (i < 1) return 0;
+  const p = between(line[i - 1], line[i], at.s + u);
+  return (p.y - at.y) * cos(at.h) - (p.x - at.x) * sin(at.h);
+}
+
+/** Height of the channel's underside, `v` beside the middle. */
+const under = ({ curtain, ro }: TrackSpec, v: number) => Math.max(v, curtain / 2) - ro * Math.SQRT2;
+
+/** The rail at the end of the upper part, across its wall. It hangs from the channel. */
+function rail(
+  k: ManifoldToplevel,
+  { at }: Seam,
+  { track: t }: Plan,
+  gap: number,
+  deep: number,
+): Manifold {
+  const { wide } = JOINT;
+  const half = t.curtain / 2;
+  const front = -OVERLAP - gap;
+  const low = 4.5 - deep;
+  const corners = [front - JOINT.rail, front].flatMap((u) =>
+    [1, -1].flatMap((side): V3[] => [
+      [u, side * half, low],
+      [u, side * wide, low + wide - half],
+      [u, side * wide, under(t, wide) + 0.6],
+    ]),
+  );
+  return k.Manifold.hull(corners.map(placing(at)));
+}
+
+/**
+ * The slot for the rail at the beginning of the lower part: a plate across the end of its wall, and
+ * two arms with lips that reach around the rail. As a `guard`, it is the room that the upper part has
+ * to leave for it, down to the bed.
+ */
+function slot(
+  k: ManifoldToplevel,
+  seam: Seam,
+  { track: t }: Plan,
+  gap: number,
+  deep: number,
+  guard = false,
+): Manifold[] {
+  const half = t.curtain / 2;
+  /** Next to the rail, a guard stays just clear of it. */
+  const [grow, clear] = guard ? [gap, 0.02] : [0, gap];
+  const inner = JOINT.wide + clear;
+  const outer = JOINT.wide + gap + JOINT.wall + grow;
+  const front = -OVERLAP;
+  const back = front - gap - JOINT.rail - clear;
+  const end = front - 2 * gap - JOINT.rail - JOINT.wall - grow;
+  const bed = -seam.at.z - 1;
+  const top = (v: number) => under(t, v) - (guard ? 0.1 : JOINT.air);
+  // Nothing of it leans out by more than 45 degrees over what it grows from: the plate from the wall,
+  // the arms from the plate, and the lips from the arms.
+  const plate = (v: number) => (guard ? bed : v - half - deep);
+  const arm = (u: number, v: number) => (guard ? bed : plate(v) + Math.max(0, front - u));
+  const lip = (u: number, v: number) => (guard ? bed : arm(u, inner) + inner - v);
+  const place = placing(seam.at);
+  return [1, -1].flatMap((side) => {
+    const solid = (corners: V3[]) =>
+      k.Manifold.hull(corners.map(([u, v, w]) => place([u, side * v, w])));
+    const post = (u: number, v: number, low: number): V3[] => [
+      [u, v, low],
+      [u, v, top(v)],
+    ];
+    // Between the lips passes the wall of the upper part, wherever it bends to. The guard leaves it a
+    // little wider than it is, so that nothing is shaved off.
+    const neck = (u: number) => half + 0.05 + (guard ? 0 : gap) + side * bend(seam, u);
+    const out = [
+      solid(
+        [end, front + (guard ? 0.1 - gap : 0.3)].flatMap((u) =>
+          [inner, outer].flatMap((v) => post(u, v, arm(u, v))),
+        ),
+      ),
+      solid(
+        [end, back].flatMap((u) => [
+          ...[neck(u), inner].flatMap((v) => post(u, v, lip(u, v))),
+          ...post(u, inner + 0.3, arm(u, inner + 0.3)),
+        ]),
+      ),
+    ];
+    if (!guard)
+      out.push(
+        solid(
+          [front, front + JOINT.wall].flatMap((u): V3[] => [
+            [u, 0, -deep],
+            [u, half, -deep],
+            [u, outer, plate(outer)],
+            [u, outer, under(t, outer) + 1],
+            [u, 0, under(t, 0) + 1],
+          ]),
+        ),
+      );
+    return out;
+  });
+}
+
 type Outline = V2[];
 
-/** Outlines of the foot plate of the lower part with its two dovetails, or of the upper part. */
-function footPlate(lower: boolean): Outline[] {
-  const { plate, half, tail, neck, head, side } = JOINT;
+/**
+ * Outlines of the foot plate of the lower part with its two dovetails, or of the upper part. Without a
+ * rail above them, the dovetails are hammers: they stop the upper part before a gap opens.
+ */
+function footPlate(lower: boolean, alone = false): Outline[] {
+  const { plate, half, tail, neck, head, hammer, side } = JOINT;
   if (!lower)
     return [
       [
@@ -133,16 +257,23 @@ function footPlate(lower: boolean): Outline[] {
         [-plate, half],
       ],
     ];
-  const tails = [side, -side].map(
-    (v): Outline => [
-      [0.5, v - neck],
-      [0.5, v + neck],
-      [0, v + neck],
-      [-tail, v + head],
-      [-tail, v - head],
-      [0, v - neck],
-    ],
-  );
+  const flank: V2[] = alone
+    ? [
+        [hammer - neck + 1.5 - tail, neck],
+        [1.5 - tail, hammer],
+        [-tail, hammer],
+      ]
+    : [
+        [0, neck],
+        [-tail, head],
+      ];
+  const tails = [side, -side].map((v): Outline => {
+    const left = [[0.5, neck], ...flank];
+    return [
+      ...left.map(([u, w]): V2 => [u, v + w]),
+      ...left.map(([u, w]): V2 => [u, v - w]).reverse(),
+    ];
+  });
   return [
     [
       [0, -half],
@@ -224,23 +355,71 @@ export class Cutter {
 
   /** What the lower part of a seam adds, and what that keeps others from. */
   private joint(s: number, guard: boolean): Manifold {
-    const { k, arena } = this;
-    const { gap } = this.options;
     return this.keep(`${s}/${guard}`, () => {
-      const seam = seamAt(this.plan, s);
-      const plate = standing(k, arena, footPlate(true), seam.at, JOINT.height, guard ? gap : 0);
-      const sides = guides(k, seam, this.plan, gap, guard);
-      return [plate, ...sides.map((g) => arena.keep(g))];
+      const { k, arena, plan } = this;
+      const seam = seamAt(plan, s);
+      const sides = guides(k, seam, plan, this.options.gap, guard).map((g) => arena.keep(g));
+      const slots = railDepth(plan, seam.at) > 0 ? [this.hold(s, true, guard)] : [];
+      return [this.foot(s, true, guard), ...slots, ...sides];
     });
   }
 
-  /** What the upper part of a seam stands on, and what that keeps later parts from. */
-  private upperFoot(s: number, guard = false): Manifold {
-    const { at } = seamAt(this.plan, s);
-    const gap = guard ? this.options.gap : 0;
-    return this.keep(`${s}/upper/${guard}`, () => [
-      standing(this.k, this.arena, footPlate(false), at, JOINT.height, gap),
-    ]);
+  /** What the upper part of a seam adds, and what that keeps later parts from. */
+  private upperEnd(s: number, guard = false): Manifold {
+    // Whoever keeps clear of the channel also keeps clear of the rail below it.
+    if (guard || railDepth(this.plan, seamAt(this.plan, s).at) === 0)
+      return this.foot(s, false, guard);
+    return this.keep(`${s}/upper`, () => [this.foot(s, false), this.hold(s, false)]);
+  }
+
+  /** The foot plate of one of the two parts at a seam. */
+  private foot(s: number, lower: boolean, guard = false): Manifold {
+    return this.keep(`${s}/foot/${lower}/${guard}`, () => {
+      const { at } = seamAt(this.plan, s);
+      const outlines = footPlate(lower, railDepth(this.plan, at) === 0);
+      const grow = guard ? this.options.gap : 0;
+      return [standing(this.k, this.arena, outlines, at, JOINT.height, grow)];
+    });
+  }
+
+  /** What one of the two parts at a seam holds the other with: slot and rail, or else the feet. */
+  private hold(s: number, lower: boolean, guard = false): Manifold {
+    return this.keep(`${s}/hold/${lower}/${guard}`, () => {
+      const { k, arena, plan } = this;
+      const { gap } = this.options;
+      const seam = seamAt(plan, s);
+      const deep = railDepth(plan, seam.at);
+      if (deep > 0)
+        return (
+          lower ? slot(k, seam, plan, gap, deep, guard) : [rail(k, seam, plan, gap, deep)]
+        ).map((m) => this.onBed(m));
+      if (lower) return [this.foot(s, true, guard)];
+      // Only what is around the dovetails holds them.
+      const around = placing(seam.at)([-JOINT.tail - 2.5, 0, 0]);
+      const ahead: V3 = [cos(seam.at.h), sin(seam.at.h), 0];
+      const near = arena.keep(
+        this.foot(s, false).trimByPlane(ahead, around[0] * ahead[0] + around[1] * ahead[1]),
+      );
+      // The joint itself takes some of it away, and what that cuts off is lost.
+      const rest = arena.keep(near.subtract(this.joint(s, true)));
+      const pieces = rest.decompose().map((m) => arena.keep(m));
+      return [pieces.reduce((a, b) => (b.volume() > a.volume() ? b : a))];
+    });
+  }
+
+  /** Whether a part has lost something of what it holds its neighbour with. */
+  private isLoose(part: Manifold, s: number, lower: boolean): boolean {
+    const hold = this.hold(s, lower);
+    const left = part.intersect(hold);
+    const loose = left.volume() < hold.volume() * COMPLETE;
+    left.delete();
+    return loose;
+  }
+
+  /** A solid without what reaches below the bed. */
+  private onBed(solid: Manifold): Manifold {
+    const { arena } = this;
+    return arena.keep(arena.keep(solid).trimByPlane([0, 0, 1], 0));
   }
 
   /** Everything that the zones up to this one, and their joints, keep others from. */
@@ -253,7 +432,7 @@ export class Cutter {
       ...(i > 0 ? [this.taken(zones, ends, i - 1)] : []),
       this.claimed(zones[i], this.options.gap),
       ...(ends[i] ? [this.joint(zones[i].from, true)] : []),
-      ...(i > 0 && ends[i - 1] ? [this.upperFoot(zones[i - 1].from, true)] : []),
+      ...(i > 0 && ends[i - 1] ? [this.upperEnd(zones[i - 1].from, true)] : []),
     ]);
   }
 
@@ -276,7 +455,7 @@ export class Cutter {
       if (only && !only(n)) return;
       const [first, last] = [own[0], own[own.length - 1]];
       const extra: Manifold[] = [];
-      if (first > 0) extra.push(this.upperFoot(zones[first - 1].from));
+      if (first > 0) extra.push(this.upperEnd(zones[first - 1].from));
       if (ends[last]) extra.push(this.joint(zones[last].from, false));
       let mine = run;
       if (ends[last]) {
@@ -287,19 +466,27 @@ export class Cutter {
       if (first > 0) mine = arena.keep(mine.subtract(this.taken(zones, ends, first - 1)));
       const bodies = mine.decompose().map((m) => arena.keep(m));
       const body = bodies.reduce((a, b) => (b.volume() > a.volume() ? b : a));
-      out.push({ zones: own, ...trimmed(this.k, arena, body) });
+      const { mesh, flaws } = trimmed(this.k, arena, body);
+      if (first > 0 && this.isLoose(body, zones[first - 1].from, false)) flaws.loose = 'below';
+      else if (ends[last] && this.isLoose(body, zones[last].from, true)) flaws.loose = 'above';
+      out.push({ zones: own, mesh, flaws });
     });
     arena.free();
     return out;
   }
 }
 
-/** What keeps a part from being printed on its own. */
+/** So much of what holds two parts together has to be there. The claims of others may shave it. */
+const COMPLETE = 0.85;
+
+/** What keeps a part from being printed on its own, or from holding on to its neighbours. */
 export interface Flaws {
   /** Spots that would begin in mid-air. */
   floating: Floating[];
   /** Height compared to the narrowest width of the foot. */
   slim: number;
+  /** The end at which nothing would hold it together with its neighbour. */
+  loose?: 'below' | 'above';
 }
 
 /** A part that grows on its own for longer than this is not left to chance, in mm. */
@@ -384,7 +571,8 @@ function trimmed(
 }
 
 /** Whether nothing speaks against printing a part. */
-export const isSound = (flaws: Flaws) => flaws.floating.length === 0 && flaws.slim <= MAX_SLIM;
+export const isSound = ({ floating, slim, loose }: Flaws) =>
+  floating.length === 0 && slim <= MAX_SLIM && !loose;
 
 /** The two zones to join when one of them cannot be printed on its own: the lower one of them. */
 export function partner(zones: Zone[], weak: number): number {
@@ -395,8 +583,8 @@ export function partner(zones: Zone[], weak: number): number {
 }
 
 /**
- * Joins zones that cannot be printed on their own with a neighbour, until each of them can. In the end
- * that is the whole run, so it always works out.
+ * Joins zones that cannot be printed on their own with a neighbour, or that nothing would hold there,
+ * until all of them are fine. In the end that is the whole run, so it always works out.
  */
 export function soundZones(
   cutter: Cutter,
@@ -417,11 +605,12 @@ export function soundZones(
     };
     const works = ({ i, zones, flaws }: ReturnType<typeof attempt>) =>
       isSound(flaws) && !isWide(plan, zones[i]);
-    const first = partner(out, weak);
+    const { loose } = known[weak];
+    const first = loose ? weak - (loose === 'below' ? 1 : 0) : partner(out, weak);
     let best = attempt(first);
     // The other neighbour, if this one does not help.
     const other = first === weak ? weak - 1 : weak;
-    if (!works(best) && other >= 0 && other < out.length - 1) {
+    if (!loose && !works(best) && other >= 0 && other < out.length - 1) {
       const second = attempt(other);
       if (works(second) || (!isSound(best.flaws) && isSound(second.flaws))) best = second;
     }

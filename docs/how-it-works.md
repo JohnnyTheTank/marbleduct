@@ -128,13 +128,19 @@ of 256 mm is cut once more.
 the way down to the bed. What comes later has to keep clear of that, by the gap of 0.2 mm. So no part can ever be
 trapped below another one, and the order in which they plug together is the order along the track.
 
-**Two joints hold every seam.** Beside the channel, two guides on the lower part take the end of the upper channel
-between them. At the foot, two dovetails lock the plates into each other like a puzzle. All of it goes in from above.
-A seam is put where both sides have solid ground and the most room.
+**No part needs glue.** Below the channel, the upper part ends in a rail with the outline of a T, and the lower part has
+a slot that reaches around it. It goes in from above, and then the two can neither be pulled apart nor turned. The
+joint hangs from the channel, so it holds just as well where the ground below belongs to another part. Two guides
+beside the channel keep both ends in line, and at the foot two dovetails lock the plates into each other like a puzzle.
+Close to the bed or right above another track, there is no height for a rail. There the dovetails get heads like
+hammers and hold on their own.
+
+A seam is put where both sides have solid ground and nothing is in the way of the rail. Afterwards the generator looks
+at what is left of every joint. If other parts have taken something away from it, the two zones become one part.
 
 A part has to be printable without its neighbours, so each one goes through the [print check](#the-print-check) on its
 own. One that would start in mid-air, or that is more than five and a half times as high as its foot is wide, is joined
-with a neighbour. In the end that is the whole run, so it always works out.
+with a neighbour as well. In the end that is the whole run, so it always works out.
 
 The optional base plate follows the outline of the feet, with a hollow for each of them. If it is larger than the bed, it
 is cut as well.
@@ -148,7 +154,7 @@ knows them. They are looked up in the finished mesh instead: every edge that poi
 strung together with its neighbours, and a wedge that follows the string takes off 0.6 mm.
 
 The wedge gets narrower where two edges run close to each other, so that thin walls stay thick enough. Where it would
-leave something hanging in the air, the edge stays as it was. About a tenth of the sharp edges is left in the end, most
+leave something hanging in the air, the edge stays as it was. A little more than a tenth of the sharp edges is left in the end, most
 of them short. The letters stay crisp on purpose.
 
 Code: [`edges.ts`](../src/core/edges.ts), [`crew.ts`](../src/core/crew.ts)
@@ -231,9 +237,10 @@ In every 3MF, what belongs together is one object. The letters are a part of the
 stay on their desk when a slicer arranges the plate.
 
 If the letters have another colour than the desk and the run is taken apart, the sign is a sandwich. The letters stand
-on a small plate that is printed lying down, and a frame in the colour of the desk comes on top. For the frame to have
-a web between any two letters, they move apart until 0.8 mm fit in between. The inside of an "o" would fall out of
-the frame, so there the plate has a hole and shows the desk behind it.
+on a small plate that is printed lying down, and a frame in the colour of the desk comes on top. Both slide down the
+slope from above, under a border around the desk that holds them without glue. For the frame to have a web between any
+two letters, they move apart until 0.8 mm fit in between. The inside of an "o" would fall out of the frame, so there
+the plate has a hole and shows the desk behind it.
 
 Weight and printing time are estimated from the solids: the walls of a print go with its surface, the infill with
 its volume, and every change of the filament costs time and material.

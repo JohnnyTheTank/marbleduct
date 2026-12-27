@@ -213,11 +213,9 @@ export class Maker {
     const [{ mesh }] = this.cutter.cut(this.run, zones, groups, (n) => n === group);
     let raw = fromMesh(k, mesh);
     if (group === 0 && flat && sign) {
-      const pocket = sign.inlay.pocket(gap);
-      const cut = raw.subtract(pocket);
+      const seat = sign.inlay.seat(raw, gap);
       raw.delete();
-      pocket.delete();
-      raw = cut;
+      raw = seat;
     }
     const { solid, slim } = await this.soft(raw, edge);
     raw.delete();
