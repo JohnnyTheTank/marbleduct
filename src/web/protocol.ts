@@ -29,6 +29,8 @@ export interface GenerateRequest {
   turn: number;
   word: string;
   size: SizeId;
+  /** How long a marble rolls, for size XXL. */
+  seconds: number;
   marble: number;
   wish: Wish;
 }
@@ -66,6 +68,7 @@ export interface TestPieceRequest {
 export interface RunSummary {
   word: string;
   size: SizeId;
+  seconds: number;
   marble: number;
   length: number;
   pieces: PieceKind[];
@@ -90,9 +93,24 @@ export interface TrialSummary {
   time: number;
 }
 
+/** The storey that is being worked on, counted from 0, if there is more than one. */
+export interface Floor {
+  n: number;
+  of: number;
+}
+
 export type GeneratorMessage =
-  | { type: 'planned'; id: number; path: Float32Array; length: number; pieces: number }
-  /** The run as it was drawn, to be shown while its bodies are being made. */
+  /** The work on the next storey begins. */
+  | { type: 'storey'; id: number; storey: Floor }
+  | {
+      type: 'planned';
+      id: number;
+      /** The way of the marble through everything that is planned so far. */
+      path: Float32Array;
+      length: number;
+      storey?: Floor;
+    }
+  /** The run as it was drawn, to be shown while its bodies are being made. Storeys have theirs. */
   | { type: 'built'; id: number; run: RunSummary; pieces: Piece[]; sky: SkyVolume }
   /** The bodies that come off the print bed, and all that marbles can touch of them. */
   | {
@@ -100,12 +118,13 @@ export type GeneratorMessage =
       id: number;
       turn: number;
       bodies: BodyInfo[];
-      pieces: Piece[];
+      /** Nothing if they are those that the run was built with. */
+      pieces: Piece[] | null;
       mesh: MeshData;
     }
-  | { type: 'trial'; id: number; trial: TrialSummary }
-  /** Another plan is tried. */
-  | { type: 'rejected'; id: number }
+  | { type: 'trial'; id: number; trial: TrialSummary; storey?: Floor }
+  /** Another plan is tried. `late`: the marble took too long, or not long enough. */
+  | { type: 'rejected'; id: number; late: boolean; storey?: Floor }
   /** Everything was tested, and this is how it is printed. */
   | {
       type: 'done';

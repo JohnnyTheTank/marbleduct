@@ -107,18 +107,63 @@ export function fitErrors(k: ManifoldToplevel, bodies: readonly Body[]): string[
     const worst = Math.max(0, ...floating.map((f) => f.height));
     if (worst > 1.2) errors.push(`${names[i]} hangs in the air by ${worst.toFixed(2)} mm`);
   });
+  const boxes = bodies.map((b) => bounds(b.mesh));
+  const apart = (i: number, j: number) =>
+    [0, 1, 2].some(
+      (a) => boxes[i].min[a] > boxes[j].max[a] + 0.1 || boxes[j].min[a] > boxes[i].max[a] + 0.1,
+    );
+  const plates = bodies.map((b) => b.kind === 'base' || b.kind === 'deck');
+  const storeyOf = (i: number) => bodies[i].storey ?? 0;
   for (let i = 0; i < bodies.length; i++)
     for (let j = i + 1; j < bodies.length; j++) {
       // The flipper turns on its pin; the trial with marbles shows that it does.
-      if (bodies[i].kind === 'flipper' || bodies[j].kind === 'flipper') continue;
-      // What stands on the base plate touches it all over.
-      const onBase = bodies[j].kind === 'base';
-      const over = shared(solids[i], solids[j], [0, 0, onBase ? -0.03 : 0]);
+      if (bodies[i].kind === 'flipper' || bodies[j].kind === 'flipper' || apart(i, j)) continue;
+      // What stands on a plate touches it all over, and so does a floor on its pillars.
+      let gap = 0;
+      if (plates[i] !== plates[j]) {
+        const [plate, other] = plates[i] ? [i, j] : [j, i];
+        gap = storeyOf(plate) > storeyOf(other) ? 0.03 : -0.03;
+        if (plate === i) gap = -gap;
+      }
+      const over = shared(solids[i], solids[j], [0, 0, gap]);
       if (over > CRUMB)
         errors.push(`${names[i]} and ${names[j]} overlap by ${over.toFixed(2)} mm³`);
     }
-  const parts = bodies.flatMap((b, i) => (b.kind === 'part' ? [i] : []));
-  const base = bodies.flatMap((b, i) => (b.kind === 'base' ? [i] : []));
+  // A floor comes down over the pins of the storey below, and touches nothing on its way.
+  for (const [i, { kind }] of bodies.entries())
+    if (kind === 'deck')
+      for (const [j, other] of bodies.entries())
+        if (storeyOf(j) === storeyOf(i) - 1 && other.kind !== 'flipper')
+          for (const z of LIFTS.filter((z) => z < boxes[j].max[2] - boxes[i].min[2])) {
+            const over = shared(solids[j], solids[i], [0, 0, z]);
+            if (over > CRUMB) errors.push(`${names[i]} catches ${names[j]} at ${z} mm`);
+          }
+  const storeys = [...new Set(bodies.map((_, i) => storeyOf(i)))];
+  for (const storey of storeys) {
+    const mine = bodies.flatMap((_, i) => (storeyOf(i) === storey ? [i] : []));
+    errors.push(...partErrors(k, bodies, solids, names, mine));
+  }
+  const signs = solids.filter((_, i) => bodies[i].kind === 'sign');
+  if (signs.length > 0) {
+    const sign = k.Manifold.union(signs);
+    errors.push(...signErrors(solids[bodies.findIndex((b) => b.kind === 'part')], sign));
+    sign.delete();
+  }
+  for (const s of solids) s.delete();
+  return errors;
+}
+
+/** What is wrong with the parts of one storey, once they are in their places. */
+function partErrors(
+  k: ManifoldToplevel,
+  bodies: readonly Body[],
+  solids: readonly Manifold[],
+  names: readonly string[],
+  mine: readonly number[],
+): string[] {
+  const errors: string[] = [];
+  const parts = mine.filter((i) => bodies[i].kind === 'part');
+  const base = mine.filter((i) => bodies[i].kind === 'base' || bodies[i].kind === 'deck');
   parts.forEach((i, at) => {
     // Later parts go onto earlier ones, and all of them into the base plate.
     for (const j of [...parts.slice(0, at), ...base])
@@ -137,13 +182,6 @@ export function fitErrors(k: ManifoldToplevel, bodies: readonly Body[]): string[
     if (tips.length > 0) errors.push(`${names[i]} can be tipped over towards ${tips.join(', ')}`);
     below.delete();
   });
-  const signs = solids.filter((_, i) => bodies[i].kind === 'sign');
-  if (signs.length > 0) {
-    const sign = k.Manifold.union(signs);
-    errors.push(...signErrors(solids[parts[0]], sign));
-    sign.delete();
-  }
-  for (const s of solids) s.delete();
   return errors;
 }
 

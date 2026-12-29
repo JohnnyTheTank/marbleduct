@@ -96,6 +96,8 @@ export interface Plan {
   pieces: Piece[];
   start: Start;
   finish: Bowl;
+  /** The end is a shaft through the floor, down into the hopper of the storey below. */
+  outlet?: boolean;
   /** Length of the main track. */
   length: number;
   drop: number;

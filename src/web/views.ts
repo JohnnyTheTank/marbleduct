@@ -19,7 +19,7 @@ export const WHOLE: View = { kind: 'whole', far: 0.6, step: 0 };
 type V3 = [number, number, number];
 
 /** What the page knows of a body, besides its picture. */
-export interface BodyInfo extends Pick<Body, 'kind' | 'zones' | 'down'> {
+export interface BodyInfo extends Pick<Body, 'kind' | 'zones' | 'down' | 'storey'> {
   slots: number[];
   /** Corners of the box around it, in its place in the run. */
   min: V3;
@@ -49,21 +49,47 @@ function wayOut({ kind, down }: BodyInfo): V3 {
 /** Free space between neighbours when the run is all the way apart, in shares of the height. */
 const SPREAD = { lift: 0.34, side: 0.3, sign: 0.42, flipper: 0.3 };
 
+/** Free space above a storey when it is taken apart, and how far its pillars and pins rise. */
+const STOREY = { gap: 0.25, pillar: 0.12, pin: 0.5 };
+
 /** How far every body is from its place when the run is taken apart. */
 export function offsets(bodies: readonly BodyInfo[]): V3[] {
+  const top = bodies.reduce((highest, b) => Math.max(highest, b.storey ?? 0), 0);
+  if (top === 0) return spread(bodies);
+  const out: V3[] = bodies.map(() => [0, 0, 0]);
+  // Every storey on its own, and all of it so high that nothing gets into the one below.
+  let rise = 0;
+  for (let storey = 0; storey <= top; storey++) {
+    const own = bodies.flatMap((b, i) => (b.storey === storey ? [i] : []));
+    const floor = Math.min(...own.map((i) => bodies[i].min[2]));
+    const high = Math.max(...own.map((i) => bodies[i].max[2])) - floor;
+    const moved = spread(own.map((i) => bodies[i])).map(([x, y, z]): V3 => [x, y, z * 0.55]);
+    own.forEach((i, j) => {
+      const { kind } = bodies[i];
+      if (kind === 'pillar' || kind === 'pin') moved[j] = [0, 0, high * STOREY[kind]];
+      out[i] = [moved[j][0], moved[j][1], moved[j][2] + rise];
+    });
+    const above = Math.max(...own.map((i, j) => bodies[i].max[2] + moved[j][2])) - floor;
+    rise += above - high + high * STOREY.gap;
+  }
+  return out;
+}
+
+function spread(bodies: readonly BodyInfo[]): V3[] {
   const parts = bodies.filter((b) => b.kind === 'part');
-  const top = Math.max(...bodies.map((b) => b.max[2]));
+  const low = Math.max(0, Math.min(...bodies.map((b) => b.min[2])));
+  const top = Math.max(...bodies.map((b) => b.max[2])) - low;
   const middle = (axis: 0 | 1, list: readonly BodyInfo[]) =>
     (Math.min(...list.map((b) => b.min[axis])) + Math.max(...list.map((b) => b.max[axis]))) / 2;
   const [cx, cy] = [middle(0, parts), middle(1, parts)];
   // Many parts share the room that a few have for themselves.
   const step = (top * SPREAD.lift * 3) / Math.max(3, parts.length);
-  const grounded = bodies.some((b) => b.kind === 'base') ? 1 : 0;
+  const grounded = bodies.some((b) => b.kind === 'base' || b.kind === 'deck') ? 1 : 0;
   let n = grounded;
   const lifts = new Map<BodyKind, number>();
   const out = bodies.map((body): V3 => {
     const { kind } = body;
-    if (kind === 'base') return [0, 0, 0];
+    if (kind !== 'part' && kind !== 'sign' && kind !== 'flipper') return [0, 0, 0];
     if (kind === 'part') {
       const lift = step * n++;
       if (!lifts.has('part')) lifts.set('part', lift);

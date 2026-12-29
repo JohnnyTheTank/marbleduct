@@ -22,6 +22,7 @@ import { testPiece } from '../src/core/testpiece.ts';
 import type { Plan } from '../src/core/types.ts';
 import { signErrors } from './fit.ts';
 import { box, join, openEdges } from './shapes.ts';
+import { growTiny } from './tiny.ts';
 
 const WORD = 'Grüße & <Küsse> "3"';
 const HEXES = ['#F2B632', '#1F3FA8', '#FFFFFF'];
@@ -30,7 +31,7 @@ let run: MarbleRun;
 let colours: number[] = [];
 beforeAll(async () => {
   run = await generate(WORD, {
-    size: 'l',
+    size: 'm',
     making: MIXED,
     colours: (zones) => {
       colours = paint(
@@ -47,7 +48,8 @@ afterAll(() => run.maker.free());
 
 const order = (making: Making): Order => ({
   word: WORD,
-  size: 'l',
+  size: 'm',
+  seconds: 8,
   marble: 16,
   bodies: run.bodies,
   colours,
@@ -98,7 +100,7 @@ describe('the print estimate', () => {
   });
 
   it('knows the filament of a run', async () => {
-    const { bodies, maker } = await generate('Emma', { size: 'm' });
+    const { bodies, maker } = await generate('Emma', { size: 's' });
     maker.free();
     const { grams, hours } = estimate(bodies.map((b) => b.mesh));
     expect(Math.abs(grams / 249.56 - 1)).toBeLessThan(0.04);
@@ -185,11 +187,8 @@ describe('a wall that ends above a lower track', () => {
     'does not start in mid-air: %s',
     async (word) => {
       const rejected: string[] = [];
-      const { maker } = await generate(word, {
-        size: 's',
-        onStage: (s) => {
-          if (s.id === 'rejected') rejected.push(s.reason);
-        },
+      const { maker } = await growTiny(word, undefined, (s) => {
+        if (s.id === 'rejected') rejected.push(s.reason);
       });
       maker.free();
       expect(rejected).toEqual([]);

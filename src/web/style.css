@@ -649,6 +649,22 @@ select {
   cursor: pointer;
 }
 
+#time[hidden] {
+  display: none;
+}
+
+#seconds {
+  width: 3.4em;
+  padding: 0.3rem 0;
+  border: 0;
+  border-bottom: 3px solid currentColor;
+  border-radius: 0;
+  background: transparent;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 select option {
   background: var(--paper);
   color: var(--ink);

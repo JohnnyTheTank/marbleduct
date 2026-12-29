@@ -1,9 +1,9 @@
 /** Close-ups of the switch at work: npx tsx scripts/switch-look.ts <prefix> <word> [size] */
 import { openPage, playable } from './browser.ts';
 
-const [prefix, word, size = 'm'] = process.argv.slice(2);
+const [prefix, word, size = 's'] = process.argv.slice(2);
 const { page, problems, close } = await openPage({
-  hash: `#${new URLSearchParams({ w: word, s: size })}`,
+  hash: `#${new URLSearchParams({ w: word, z: size })}`,
   width: 1000,
   height: 800,
   scale: 1,

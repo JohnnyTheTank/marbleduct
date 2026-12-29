@@ -52,8 +52,8 @@ out vec3 vNormal;
 /** The same in the run when it is put together: that is where the light was baked. */
 out vec3 vHome;
 out vec3 vHomeNormal;
-/** One bit for every slot that stands out, 0 for none. */
-uniform int lit;
+/** One bit for every slot that stands out, in two halves, 0 for none. */
+uniform ivec2 lit;
 flat out vec3 vTint;
 /** 2 stands out, 0 steps back, 1 is as always. */
 flat out float vLit;
@@ -67,7 +67,8 @@ void main() {
   // Normalized bytes: 127 is 1.
   int slot = int(facing.w * 127.0 + 0.5);
   vTint = tints[slot];
-  vLit = lit == 0 ? 1.0 : ((lit >> slot) & 1) == 1 ? 2.0 : 0.0;
+  int bits = slot < 32 ? lit.x : lit.y;
+  vLit = lit == ivec2(0) ? 1.0 : ((bits >> (slot & 31)) & 1) == 1 ? 2.0 : 0.0;
   // The flipper is printed lying down and never gets higher than the first stripe.
   vStriped = slot == ${FLIPPER} ? 0.0 : 1.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);

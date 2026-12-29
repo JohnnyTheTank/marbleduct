@@ -6,12 +6,13 @@ import { toStl } from './core/export.ts';
 import { FILAMENTS, type Filament } from './core/filaments.ts';
 import { bundle, type Order, printFile } from './core/files.ts';
 import { generate } from './core/generate.ts';
-import { layerAbove, titlesOf } from './core/guide.ts';
+import { join } from './core/geometry.ts';
+import { layerAbove, listOf, titlesOf } from './core/guide.ts';
 import { loadKernel } from './core/kernel.ts';
-import { join, LIMITS, MAKING, type Making, MODES, type Mode } from './core/make.ts';
+import { LIMITS, MAKING, type Making, MODES, type Mode } from './core/make.ts';
 import { fileName } from './core/names.ts';
 import { MAX_COLOURS, paint, SCHEMES, type Scheme } from './core/paint.ts';
-import { SIZES, type SizeId, USUAL } from './core/params.ts';
+import { SECONDS, SIZE_IDS, SIZES, type SizeId, sizeName, USUAL } from './core/params.ts';
 import { moved } from './core/pose.ts';
 import { type Print, printsOf } from './core/prints.ts';
 import { MAX_WORD } from './core/rng.ts';
@@ -29,7 +30,9 @@ marbleduct --test-piece [options]
 Grows a marble run from a word, proves it with a physics simulation and writes the files to print it:
 a ZIP with one 3MF per colour and instructions, or a single 3MF for a run in one piece.
 
-  -s, --size <${Object.keys(SIZES).join('|')}>  largest footprint: ${footprints} mm (default: ${USUAL.size})
+  -s, --size <${SIZE_IDS.join('|')}>  largest footprint: ${footprints} mm (default: ${USUAL.size});
+                          xxl is as high as it takes, in storeys of 340 mm, only in parts
+  -t, --seconds <s>       xxl: how long a marble rolls, ${SECONDS.min} to ${SECONDS.max} (default: ${SECONDS.usual})
   -b, --marble <mm>       marble diameter, 12 to 20 (default: 16)
   -o, --out <file>        output file, .zip, .3mf or .stl (default: named after the word)
 
@@ -67,6 +70,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     size: { type: 'string', short: 's', default: USUAL.size },
+    seconds: { type: 'string', short: 't' },
     marble: { type: 'string', short: 'b', default: '16' },
     out: { type: 'string', short: 'o' },
     colours: { type: 'string', short: 'c', default: COLOURS },
@@ -88,9 +92,15 @@ const { values, positionals } = parseArgs({
 });
 
 /** A number from the command line within its limits. */
-function within(name: string, text: string, [lo, hi]: readonly [number, number]): number {
+function within(
+  name: string,
+  text: string,
+  [lo, hi]: readonly [number, number],
+  unit = 'mm',
+): number {
   const n = Number(text);
-  if (!(text.trim() && n >= lo && n <= hi)) fail(`--${name} has to be between ${lo} and ${hi} mm.`);
+  if (!(text.trim() && n >= lo && n <= hi))
+    fail(`--${name} has to be between ${lo} and ${hi} ${unit}.`);
   return n;
 }
 
@@ -114,9 +124,15 @@ if (values.help || (!word && !values['test-piece'])) {
   console.log(HELP);
   process.exit(values.help ? 0 : 1);
 }
-if (!Object.hasOwn(SIZES, values.size))
-  fail(`Unknown size "${values.size}". Use ${Object.keys(SIZES).join(', ')}.`);
-const size = values.size as SizeId;
+const size: SizeId = oneOf('size', values.size, SIZE_IDS);
+if (values.seconds !== undefined && size !== 'xxl') fail('--seconds only goes with --size xxl.');
+if (size === 'xxl' && values.print !== 'parts') fail('Size xxl only comes in parts.');
+const seconds = within(
+  'seconds',
+  values.seconds ?? String(SECONDS.usual),
+  [SECONDS.min, SECONDS.max],
+  'seconds',
+);
 const marble = Number(values.marble);
 if (!(marble >= 12 && marble <= 20)) fail('The marble has to be between 12 and 20 mm.');
 const spools = (values.colors ?? values.colours)
@@ -161,7 +177,7 @@ if (values['test-piece']) {
 }
 
 const out = target(
-  fileName(word, size, marble),
+  fileName(word, sizeName(size, seconds), marble),
   making.mode === 'parts' ? ['.zip', '.stl'] : ['.3mf', '.zip', '.stl'],
 );
 const say = (text: string) => {
@@ -171,6 +187,7 @@ if (word !== given) say(`Cut to   "${word}", ${MAX_WORD} characters are the limi
 let colours: number[] = [];
 const run = await generate(word, {
   size,
+  seconds,
   marble,
   making,
   colours: (zones) => {
@@ -182,7 +199,9 @@ const run = await generate(word, {
     );
     return colours;
   },
-  onStage: (stage) => {
+  onStage: (stage, storey) => {
+    if (storey && storey.of > 1 && stage.id === 'planned')
+      say(`Storey   ${storey.n + 1} of ${storey.of}`);
     if (stage.id === 'planned')
       say(
         `Planned  ${(stage.plan.length / 1000).toFixed(2)} m of track, ${stage.plan.pieces.length} pieces`,
@@ -197,11 +216,16 @@ const run = await generate(word, {
   },
 });
 const { solid, bodies, zones } = run;
+if (size === 'xxl')
+  say(
+    `Together ${solid.size.map((x) => x.toFixed(0)).join(' × ')} mm, ${run.report.trials[0].result.time.toFixed(1)} s`,
+  );
 const prints = printsOf(bodies, colours, making, spools.length);
 const titles = titlesOf(bodies, zones, 'en');
 const order: Order = {
   word,
   size,
+  seconds,
   marble,
   bodies,
   colours,
@@ -241,6 +265,7 @@ if (values.json) {
     JSON.stringify({
       word,
       size,
+      ...(size === 'xxl' && { seconds }),
       marble,
       file: wrote,
       dimensions: solid.size,
@@ -271,7 +296,14 @@ if (values.json) {
 } else {
   prints.forEach((p, i) => {
     say(
-      `Print ${i + 1}  ${p.colours.map((c) => spools[c].en).join(', ')}: ${p.items.map((x) => titles[x.body]).join(', ')}; about ${p.grams.toFixed(0)} g and ${p.hours.toFixed(1)} h${p.fits ? '' : `, too large for a bed of ${making.bed} mm`}`,
+      `Print ${i + 1}  ${p.colours.map((c) => spools[c].en).join(', ')}: ${listOf(
+        p.items.map((x) => x.body),
+        bodies,
+        titles,
+        'en',
+      ).join(
+        ', ',
+      )}; about ${p.grams.toFixed(0)} g and ${p.hours.toFixed(1)} h${p.fits ? '' : `, too large for a bed of ${making.bed} mm`}`,
     );
     if (!making.ams && making.mode === 'stripes')
       for (const { z, colour } of p.changes)

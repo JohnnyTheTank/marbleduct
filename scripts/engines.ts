@@ -115,7 +115,7 @@ async function visit(
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
-  const browser = start(`http://127.0.0.1:${port}/#w=marbleduct&s=l`, folder);
+  const browser = start(`http://127.0.0.1:${port}/#w=marbleduct&z=m`, folder);
   const late = new Promise<string>((done) => setTimeout(() => done('no report'), 100_000));
   console.log(name, await Promise.race([reported, late]));
   browser.kill();

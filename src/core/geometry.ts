@@ -10,7 +10,7 @@ import { clamp, cos, dist, lerp, PI, sin, TAU } from './dmath.ts';
 import { flipperPocket } from './flipper.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import type { TrackSpec } from './params.ts';
-import { FINISH_WALL, funnelSurface } from './planner.ts';
+import { FINISH_WALL, funnelSurface, rimOf } from './planner.ts';
 import type { FunnelInfo, HelixInfo, Piece, Plan, Sample, SwitchInfo } from './types.ts';
 
 export type V2 = [number, number];
@@ -803,6 +803,7 @@ function disc(
   z0: number,
   z1: number,
   r: number,
+  segments = 64,
 ): Manifold {
   return lathe(
     k,
@@ -814,6 +815,7 @@ function disc(
     ],
     x,
     y,
+    segments,
   );
 }
 
@@ -838,20 +840,12 @@ function finish(
   plan: Plan,
 ): void {
   const { x, y, r } = plan.finish;
-  add(
-    lathe(
-      k,
-      [
-        [0, 0],
-        [r + 2, 0],
-        [r + 2, FINISH_WALL],
-        [0, FINISH_WALL],
-      ],
-      x,
-      y,
-      96,
-    ),
-  );
+  const rim = rimOf(plan);
+  add(disc(k, x, y, 0, rim.wall, rim.r, 96));
+  if (plan.outlet) {
+    cut(disc(k, x, y, -1, rim.wall + 30, r, 96));
+    return;
+  }
   cut(
     lathe(
       k,
@@ -883,4 +877,19 @@ export function describe(solid: Manifold): Solid {
     bodies,
     genus: solid.genus(),
   };
+}
+
+/** Several meshes as one, without joining what touches. */
+export function join(meshes: readonly MeshData[]): MeshData {
+  const positions = new Float32Array(meshes.reduce((n, m) => n + m.positions.length, 0));
+  const indices = new Uint32Array(meshes.reduce((n, m) => n + m.indices.length, 0));
+  let p = 0;
+  let i = 0;
+  for (const m of meshes) {
+    positions.set(m.positions, p);
+    for (const [at, index] of m.indices.entries()) indices[i + at] = index + p / 3;
+    p += m.positions.length;
+    i += m.indices.length;
+  }
+  return { positions, indices };
 }

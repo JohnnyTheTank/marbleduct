@@ -1,5 +1,5 @@
 import type { MeshData } from '../src/core/geometry.ts';
-import { join as joinAll } from '../src/core/make.ts';
+import { join as joinAll } from '../src/core/geometry.ts';
 
 export const join = (...meshes: MeshData[]): MeshData => joinAll(meshes);
 

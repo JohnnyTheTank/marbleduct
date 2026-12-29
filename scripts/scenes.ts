@@ -1,9 +1,9 @@
 /** Pictures of the ride, the rain and a close-up: npx tsx scripts/scenes.ts <prefix> <word> [size] */
 import { openPage, playable } from './browser.ts';
 
-const [prefix, word, size = 'm'] = process.argv.slice(2);
+const [prefix, word, size = 's'] = process.argv.slice(2);
 const { page, problems, close } = await openPage({
-  hash: `#${new URLSearchParams({ w: word, s: size })}`,
+  hash: `#${new URLSearchParams({ w: word, z: size })}`,
   scale: 1,
 });
 await playable(page);

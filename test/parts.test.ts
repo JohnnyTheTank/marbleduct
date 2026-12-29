@@ -18,6 +18,7 @@ import { printsOf, stripeHeights } from '../src/core/prints.ts';
 import { zonesOf } from '../src/core/split.ts';
 import { fitErrors, layoutErrors, looseWays } from './fit.ts';
 import { box } from './shapes.ts';
+import { growTiny } from './tiny.ts';
 
 const SPOOLS = ['10402', '10604', '10100'].map(filament);
 const HEXES = SPOOLS.map((s) => s.hex);
@@ -36,9 +37,9 @@ beforeAll(async () => {
 
 describe.each<[string, SizeId, Partial<Making>]>([
   ['Berlin', 's', { base: true, bed: 180 }],
-  ['Kugel', 'm', {}],
-  ['Emma', 'm', { small: true, gap: 0.3, edge: 0.4 }],
-  ['Jonathan', 'l', { base: true }],
+  ['Kugel', 's', {}],
+  ['Emma', 's', { small: true, gap: 0.3, edge: 0.4 }],
+  ['Jonathan', 'm', { base: true }],
 ])('%s in size %s, taken apart', (word, size, change) => {
   const making = { ...MAKING, ...change };
   let run: MarbleRun;
@@ -70,10 +71,9 @@ describe.each<[string, SizeId, Partial<Making>]>([
 });
 
 describe.each<[string, SizeId, string]>([
-  ['seed 150', 'm', 'guides beside a bowl that a later part comes close to'],
-  ['seed 141', 'l', 'a foot that reaches into the room of a later part'],
-  ['seed 47', 's', 'a pit with walls that lean inwards'],
-  ['seed 13', 'l', 'a spiral with too little height above it for a joint'],
+  ['seed 150', 's', 'guides beside a bowl that a later part comes close to'],
+  ['seed 141', 'm', 'a foot that reaches into the room of a later part'],
+  ['seed 13', 'm', 'a spiral with too little height above it for a joint'],
 ])('%s in size %s', (word, size, what) => {
   it(`fits together in spite of ${what}`, async () => {
     const run = await generate(word, { size, colours: paintAll(word) });
@@ -82,6 +82,13 @@ describe.each<[string, SizeId, string]>([
     run.maker.free();
   }, 60_000);
 });
+
+it('fits together in spite of a pit with walls that lean inwards', async () => {
+  const run = await growTiny('seed 47', paintAll('seed 47'));
+  expect(run.bodies.filter((b) => b.kind === 'part').length).toBeGreaterThan(1);
+  expect(fitErrors(k, run.bodies)).toEqual([]);
+  run.maker.free();
+}, 60_000);
 
 describe('the hold of a part', () => {
   it('is not enough if there is one narrow way out', () => {
@@ -95,7 +102,7 @@ describe('the hold of a part', () => {
   });
 
   it('is there for small marbles too, so no zones have to be joined', async () => {
-    const run = await generate('Berlin', { size: 's', marble: 12, colours: paintAll('Berlin') });
+    const run = await growTiny('berlin', paintAll('Berlin'), undefined, 12);
     expect(run.zones.length).toBe(zonesOf(run.plan).length);
     expect(fitErrors(k, run.bodies)).toEqual([]);
     run.maker.free();
@@ -112,7 +119,7 @@ describe('making something else of the same run', () => {
 
   it('is one part with one colour, letters and all', async () => {
     const bodies = await run.maker.make(MAKING, new Array(32).fill(0));
-    expect(bodies.map((b) => b.kind)).toEqual(['part']);
+    expect(bodies.map((b) => b.kind)).toEqual(['part', 'flipper']);
     expect(fitErrors(k, bodies)).toEqual([]);
   });
 
@@ -120,7 +127,7 @@ describe('making something else of the same run', () => {
     const colours = new Array(32).fill(0);
     colours[LETTERS] = 1;
     const bodies = await run.maker.make(MAKING, colours);
-    expect(bodies.map((b) => b.kind)).toEqual(['part', 'sign', 'sign']);
+    expect(bodies.map((b) => b.kind)).toEqual(['part', 'sign', 'sign', 'flipper']);
     expect(fitErrors(k, bodies)).toEqual([]);
   });
 
@@ -149,6 +156,7 @@ describe('making something else of the same run', () => {
     const busy: Crew = {
       soften: (...job) => later().then(() => crew.soften(...job)),
       trial: (...job) => later().then(() => crew.trial(...job)),
+      clock: (...job) => later().then(() => crew.clock(...job)),
     };
     const shared = await generate(word, {
       size: 's',
@@ -174,6 +182,7 @@ describe('making something else of the same run', () => {
     const order: Order = {
       word: '<Rom>',
       size: 's',
+      seconds: 8,
       marble: 16,
       bodies: run.bodies,
       colours,

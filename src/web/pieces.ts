@@ -38,6 +38,8 @@ interface Item {
   now: Place;
   /** Seconds that it waits before it sets off. */
   wait: number;
+  /** The number of the switch that a flipper belongs to. */
+  fork: number;
 }
 
 interface Place {
@@ -54,6 +56,7 @@ const place = ({ turn, shift }: Turned = STILL): Place => ({
 
 const SCALE = new Vector3();
 const MIDDLE = new Vector3();
+const OTHER_PLACE = new Vector3();
 const OTHER = new Matrix4();
 
 /** Sets off and arrives softly. */
@@ -63,10 +66,10 @@ const settle = (t: number) => 1 - (1 - t) ** 3;
 export class Pieces {
   readonly group = new Group();
   readonly shadows = new Group();
-  /** Direction of the flipper compared to that in which it was built, in radians. */
-  spin = 0;
+  /** Direction of every flipper compared to that in which it was built, in radians. */
+  spins: number[] = [];
   private items: Item[] = [];
-  private fork: SwitchInfo | null = null;
+  private forks: readonly SwitchInfo[] = [];
   private seconds = 0;
   private passed = 0;
   private soft = false;
@@ -79,14 +82,14 @@ export class Pieces {
 
   set(
     pieces: readonly Piece[],
-    fork: SwitchInfo | null,
+    forks: readonly SwitchInfo[],
     solid: ShaderMaterial,
     depth: ShaderMaterial,
   ) {
     for (const { mesh } of this.items) mesh.geometry.dispose();
     this.group.clear();
     this.shadows.clear();
-    this.fork = fork;
+    this.forks = forks;
     this.seconds = this.passed = 0;
     this.items = pieces.map(({ kind, mesh: { positions, normals } }): Item => {
       const geometry = new BufferGeometry();
@@ -104,9 +107,18 @@ export class Pieces {
       }
       this.group.add(mesh);
       this.shadows.add(shadow);
-      return { kind, mesh, shadow, corners, from: place(), to: place(), now: place(), wait: 0 };
+      const [from, to, now] = [place(), place(), place()];
+      const fork = kind === 'flipper' ? this.nearest(corners) : -1;
+      return { kind, mesh, shadow, corners, from, to, now, wait: 0, fork };
     });
     this.put();
+  }
+
+  /** The switch that a flipper with these corners sits on. */
+  private nearest(corners: Vector3[]): number {
+    const middle = corners[0].clone().add(corners[7]).multiplyScalar(0.5);
+    const far = this.forks.map(({ x, y, z }) => middle.distanceTo(OTHER_PLACE.set(x, y, z)));
+    return far.indexOf(Math.min(...far));
   }
 
   wear(solid: ShaderMaterial, depth: ShaderMaterial): void {
@@ -170,18 +182,18 @@ export class Pieces {
       turn: now.turn.clone(),
       scale: now.scale,
     }));
-    const { rests, spin } = this;
+    const { rests, spins } = this;
     const show = (places: Place[]) =>
       this.items.forEach((item, i) => {
         item.now = places[i];
         this.settle(item);
       });
     this.rests = true;
-    this.spin = 0;
+    this.spins = [];
     show(poses.map((p, i) => ({ ...place(p), scale: shown[i] ? 1 : 0 })));
     return () => {
       this.rests = rests;
-      this.spin = spin;
+      this.spins = spins;
       show(before);
     };
   }
@@ -190,7 +202,7 @@ export class Pieces {
   tick(dt: number): boolean {
     if (!this.moving) return false;
     this.passed = Math.min(this.seconds, this.passed + dt);
-    if (this.soft === false) this.spin *= Math.exp(-dt * 6);
+    if (this.soft === false) this.spins = this.spins.map((spin) => spin * Math.exp(-dt * 6));
     this.put();
     return true;
   }
@@ -212,12 +224,12 @@ export class Pieces {
     }
   }
 
-  /** Turns the flipper, wherever it is. */
+  /** Turns the flippers, wherever they are. */
   turn(): void {
     for (const item of this.items) if (item.kind === 'flipper') this.settle(item);
   }
 
-  private settle({ kind, mesh, shadow, now, corners }: Item): void {
+  private settle({ kind, mesh, shadow, now, corners, fork }: Item): void {
     mesh.visible = now.scale > 0.001;
     // The flipper turns all the time, too often to draw the shadows anew.
     shadow.visible = mesh.visible && (kind !== 'flipper' || this.moving || this.rests);
@@ -229,10 +241,11 @@ export class Pieces {
       MIDDLE.addVectors(corners[0], corners[7]).multiplyScalar(0.5);
       m.multiply(OTHER.makeTranslation(MIDDLE.multiplyScalar(1 / Math.max(scale, 0.001) - 1)));
     }
-    if (kind === 'flipper' && this.fork && this.spin !== 0) {
-      const { x, y } = this.fork;
+    const spin = this.spins[fork] ?? 0;
+    if (spin !== 0) {
+      const { x, y } = this.forks[fork];
       m.multiply(OTHER.makeTranslation(x, y, 0));
-      m.multiply(OTHER.makeRotationZ(this.spin));
+      m.multiply(OTHER.makeRotationZ(spin));
       m.multiply(OTHER.makeTranslation(-x, -y, 0));
     }
     shadow.matrix.copy(m);

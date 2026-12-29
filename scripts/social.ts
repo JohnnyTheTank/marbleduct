@@ -1,9 +1,9 @@
 /** The picture that shows up when someone shares the link: npx tsx scripts/social.ts <out.png> [word] [size] */
 import { openPage, playable } from './browser.ts';
 
-const [out, word = 'marbleduct', size = 'l'] = process.argv.slice(2);
+const [out, word = 'marbleduct', size = 'm'] = process.argv.slice(2);
 const { page, problems, close } = await openPage({
-  hash: `#${new URLSearchParams({ w: word, s: size })}`,
+  hash: `#${new URLSearchParams({ w: word, z: size })}`,
   width: 1280,
   height: 640,
   scale: 1,

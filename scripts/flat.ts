@@ -1,12 +1,12 @@
 /** Development helper: lists the flat ceilings of a run. */
 import { buildRun, describe } from '../src/core/geometry.ts';
 import { loadKernel } from '../src/core/kernel.ts';
-import { SIZES, type SizeId, trackSpec } from '../src/core/params.ts';
+import { type FixedSize, SIZES, trackSpec } from '../src/core/params.ts';
 import { planRun } from '../src/core/planner.ts';
 
 const [seed, size] = process.argv.slice(2);
 const k = await loadKernel();
-const plan = planRun(seed, SIZES[size as SizeId], trackSpec())!;
+const plan = planRun(seed, SIZES[size as FixedSize], trackSpec())!;
 const { positions: v, indices } = describe(buildRun(k, plan)).mesh;
 const rows: string[] = [];
 for (let i = 0; i < indices.length; i += 3) {

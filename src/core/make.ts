@@ -1,7 +1,7 @@
 /** Turns a finished run into the bodies that are printed: in parts or in one piece, with soft edges. */
 import { BASE, buildBase } from './base.ts';
 import { alone, type Crew } from './crew.ts';
-import { fromMesh, type MeshData, toMesh } from './geometry.ts';
+import { fromMesh, join, type MeshData, toMesh } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import { FLIPPER, LETTERS, PLATE } from './paint.ts';
 import { Cutter } from './parts.ts';
@@ -46,7 +46,7 @@ export const MAKING: Making = {
 };
 export const LIMITS = { bed: [120, 500], edge: [0, 0.8], gap: [0.1, 0.4] } as const;
 
-export type BodyKind = 'part' | 'sign' | 'flipper' | 'base';
+export type BodyKind = 'part' | 'sign' | 'flipper' | 'base' | 'deck' | 'pillar' | 'pin';
 
 /** Something that comes off the print bed in one piece. */
 export interface Body {
@@ -61,6 +61,8 @@ export interface Body {
   down: Turned;
   /** Height compared to the narrowest width of the foot. */
   slim: number;
+  /** Number of the storey in a high run, the lowest is 0. A floor counts to what stands on it. */
+  storey?: number;
 }
 
 /** What a run has to offer for making something of it. */
@@ -319,44 +321,34 @@ export class Maker {
     const solids = parts.map((p) => fromMesh(this.k, p.mesh));
     const pieces = buildBase(this.k, solids, { gap, bed: bed - 8 });
     for (const m of solids) m.delete();
-    return Promise.all(
-      pieces.map(async (piece): Promise<Body> => {
-        const raw = toMesh(piece);
-        piece.delete();
-        const { mesh } = await this.crew.soften(raw, edge);
-        return {
-          kind: 'base',
-          zones: [],
-          mesh,
-          shares: [{ slot: PLATE, mesh }],
-          down: { turn: STILL.turn, shift: [0, 0, BASE.floor] },
-          slim: 0,
-        };
-      }),
-    );
+    return platesOf(this.crew, pieces, 'base', edge, BASE.floor);
   }
 }
+
+/** Softens plates and frees what they were made of. Their floor is so far below z = 0. */
+export const platesOf = (
+  crew: Crew,
+  pieces: Manifold[],
+  kind: BodyKind,
+  edge: number,
+  floor: number,
+): Promise<Body[]> => {
+  const raw = pieces.map(toMesh);
+  for (const p of pieces) p.delete();
+  return Promise.all(
+    raw.map(async (m): Promise<Body> => {
+      const { mesh } = await crew.soften(m, edge);
+      const down: Turned = { turn: STILL.turn, shift: [0, 0, floor] };
+      return { kind, zones: [], mesh, shares: [{ slot: PLATE, mesh }], down, slim: 0 };
+    }),
+  );
+};
 
 /** Where the flipper goes, whose own origin is the middle of its pin. */
 export const placeOf = ({ x, y, z, h }: SwitchInfo): Turned => ({
   turn: around([0, 0, 1], h),
   shift: [x, y, z],
 });
-
-/** Several meshes as one, without joining what touches. */
-export function join(meshes: readonly MeshData[]): MeshData {
-  const positions = new Float32Array(meshes.reduce((n, m) => n + m.positions.length, 0));
-  const indices = new Uint32Array(meshes.reduce((n, m) => n + m.indices.length, 0));
-  let p = 0;
-  let i = 0;
-  for (const m of meshes) {
-    positions.set(m.positions, p);
-    for (const [at, index] of m.indices.entries()) indices[i + at] = index + p / 3;
-    p += m.positions.length;
-    i += m.indices.length;
-  }
-  return { positions, indices };
-}
 
 /** All that a marble can touch: everything but the flipper, which moves. */
 export const standing = (bodies: readonly Body[]): MeshData =>

@@ -53,5 +53,6 @@ export function team(size: number): Crew {
   return {
     soften: (mesh, width) => ask({ type: 'soften', mesh, width }),
     trial: (mesh, plan, index) => ask({ type: 'trial', mesh, plan, index }),
+    clock: (draft) => ask({ type: 'clock', draft }),
   };
 }

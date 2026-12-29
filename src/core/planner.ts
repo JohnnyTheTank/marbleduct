@@ -7,7 +7,7 @@
  * below it reach the bed? Dead ends are undone step by step.
  */
 import { arc, downhill, line, type P } from './curves.ts';
-import { clamp, cos, dist, PI, sin, smooth, square, TAU } from './dmath.ts';
+import { atan2, clamp, cos, dist, PI, sin, smooth, square, TAU } from './dmath.ts';
 import { flipperSpec, switchLanes } from './flipper.ts';
 import type { SizeSpec, TrackSpec } from './params.ts';
 import { createRng, type Rng } from './rng.ts';
@@ -26,6 +26,8 @@ export const NAMEPLATE_DEPTH = 15;
 export const FINISH_RADIUS = 24;
 /** Height of the finish bowl's wall. */
 export const FINISH_WALL = 14;
+/** The shaft at the end of an upper storey: how much wider than the channel, and its height. */
+export const OUTLET = { spare: 1.5, wall: 24 };
 const BUDGET = 700;
 /** Longest stretch of a wall that may lose its footing to a tunnel below. */
 const MAX_COVER = 28;
@@ -121,17 +123,40 @@ interface State {
 
 const DEG = PI / 180;
 
+/** What a storey of a high run has to mind besides its own track. */
+export interface Site {
+  /** Middles of the pillars that carry the floor above. */
+  pillars: readonly (readonly [number, number])[];
+  /** Where nothing may stand around the middle of a pillar. */
+  girth: number;
+  /** The track ends in a shaft here instead of a bowl. */
+  outlet: { x: number; y: number } | null;
+  /** Where the floor above has its seams, and how far the middle of the hopper keeps from them. */
+  seams: { x: number; y: number; clear: number } | null;
+}
+
 export function planRun(seed: string, size: SizeSpec, track: TrackSpec, attempt = 0): Plan | null {
-  const rng = createRng(`${seed}|${size.id}|${track.ball}|${attempt}`);
   let best: Plan | null = null;
-  let complete = 0;
-  for (let i = 0; i < 300 && complete < 64; i++) {
-    const plan = new Climb(seed, size, track, rng).run();
-    if (!plan) continue;
-    complete++;
+  for (const plan of plansFor(seed, size, track, attempt))
     if (!best || plan.score > best.score) best = plan;
-  }
   return best;
+}
+
+/** All plans that are compared for one attempt. */
+export function plansFor(
+  seed: string,
+  size: SizeSpec,
+  track: TrackSpec,
+  attempt = 0,
+  site: Site | null = null,
+): Plan[] {
+  const rng = createRng(`${seed}|${size.seed}|${track.ball}|${attempt}`);
+  const plans: Plan[] = [];
+  for (let i = 0; i < 300 && plans.length < 64; i++) {
+    const plan = new Climb(seed, size, track, rng, site).run();
+    if (plan) plans.push(plan);
+  }
+  return plans;
 }
 
 class Climb {
@@ -148,8 +173,10 @@ class Climb {
   private readonly size: SizeSpec;
   private readonly t: TrackSpec;
   private readonly rng: Rng;
+  private readonly site: Site | null;
 
-  constructor(seed: string, size: SizeSpec, track: TrackSpec, rng: Rng) {
+  constructor(seed: string, size: SizeSpec, track: TrackSpec, rng: Rng, site: Site | null) {
+    this.site = site;
     this.seed = seed;
     this.size = size;
     this.t = track;
@@ -163,18 +190,30 @@ class Climb {
   run(): Plan | null {
     const { rng, t } = this;
     const edge = this.size.footprint / 2;
-    const bowl: Bowl = {
-      x: rng.range(-1, 1) * (edge - FINISH_RADIUS - 6),
-      y: -edge + NAMEPLATE_DEPTH + FINISH_RADIUS + 4,
-      r: FINISH_RADIUS,
-    };
+    const outlet = this.site?.outlet;
+    const bowl: Bowl = outlet
+      ? { ...outlet, r: t.rc + OUTLET.spare }
+      : {
+          x: rng.range(-1, 1) * (edge - FINISH_RADIUS - 6),
+          y: -edge + NAMEPLATE_DEPTH + FINISH_RADIUS + 4,
+          r: FINISH_RADIUS,
+        };
     // Leave the bowl towards the middle of the bed.
-    const h = PI / 2 + (bowl.x / edge) * 0.9 + rng.range(-0.5, 0.5);
+    const h = outlet
+      ? atan2(-bowl.y, -bowl.x) + rng.range(-1.2, 1.2)
+      : PI / 2 + (bowl.x / edge) * 0.9 + rng.range(-0.5, 0.5);
     this.obstacles.push({ x: bowl.x, y: bowl.y, r: bowl.r + 2, until: 46 });
+    for (const [x, y] of this.site?.pillars ?? []) {
+      const r = this.site?.girth ?? 0;
+      if (dist(x, y, bowl.x, bowl.y) < r + bowl.r + 3) return null;
+      this.obstacles.push({ x, y, r, until: -1 });
+    }
+    // A shaft is so narrow that the track has to reach well into it.
+    const inside = outlet ? bowl.r - 4 : 3;
     const first = line(
       {
-        x: bowl.x + cos(h) * (bowl.r - 3),
-        y: bowl.y + sin(h) * (bowl.r - 3),
+        x: bowl.x + cos(h) * (bowl.r - inside),
+        y: bowl.y + sin(h) * (bowl.r - inside),
         z: t.low,
         h,
         k: 0,
@@ -358,6 +397,9 @@ class Climb {
     const bowl = this.hopper(state);
     if (Math.abs(bowl.x) > edge - reach - 1 || bowl.y > edge - reach - 1) return false;
     if (bowl.y < -edge + NAMEPLATE_DEPTH + reach) return false;
+    const seams = this.site?.seams;
+    if (seams && Math.abs(bowl.x - seams.x) < seams.clear) return false;
+    if (seams && Math.abs(bowl.y - seams.y) < seams.clear) return false;
     for (const o of this.obstacles) {
       if (dist(bowl.x, bowl.y, o.x, o.y) < reach + o.r + 1) return false;
     }
@@ -560,6 +602,7 @@ class Climb {
       pieces,
       start: { x: end.x, y: end.y, z: end.z, hopper: this.hopper(end) },
       finish: bowl,
+      outlet: Boolean(this.site?.outlet),
       length,
       drop: end.z - this.t.low,
       score: this.rate(pieces, length),
@@ -596,6 +639,12 @@ class Climb {
     );
   }
 }
+
+/** Outer radius and height of what stands around the end of the track. */
+export const rimOf = ({ finish, outlet }: Pick<Plan, 'finish' | 'outlet'>) => ({
+  r: finish.r + 2,
+  wall: outlet ? OUTLET.wall : FINISH_WALL,
+});
 
 /** Fills in the rolled distance of every sample and returns the total. */
 export function measure(pieces: Piece[]): number {

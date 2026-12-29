@@ -1,12 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { buildRun, describe } from '../src/core/geometry.ts';
 import { loadKernel } from '../src/core/kernel.ts';
-import { SIZES, type SizeId, trackSpec } from '../src/core/params.ts';
+import { type FixedSize, SIZES, trackSpec } from '../src/core/params.ts';
 import { planRun } from '../src/core/planner.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
 
 const [from, to] = (process.argv[2] ?? '0-8').split('-').map(Number);
-const sizes = (process.argv[3] ?? 's,m,l,xxl').split(',') as SizeId[];
+const sizes = (process.argv[3] ?? 's,m,l').split(',') as FixedSize[];
 const k = await loadKernel();
 for (const id of sizes) {
   for (let i = from; i < to; i++) {

@@ -20,7 +20,8 @@ const HEXES = [
 
 interface Job {
   seed: string;
-  size: SizeId;
+  /** With the seconds behind it for xxl. */
+  size: string;
   mode: Mode;
   colours: number;
   base: boolean;
@@ -42,8 +43,10 @@ parentPort?.on('message', async ({ seed, size, mode, colours, base, bed }: Job) 
   let repairs = 0;
   let last = '';
   try {
+    const seconds = Number(/^xxl(\d+)/.exec(size)?.[1] ?? 8);
     const run = await generate(seed, {
-      size,
+      size: (size.startsWith('xxl') ? 'xxl' : size) as SizeId,
+      seconds,
       making,
       colours: share,
       onStage: (s: Stage) => {

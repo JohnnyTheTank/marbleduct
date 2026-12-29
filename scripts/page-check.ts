@@ -40,25 +40,29 @@ const archive = async (page: Page, press: () => Promise<void>) => {
   return { name, prints, guide: guide ? strFromU8(guide[1]) : '', files: files.map(([n]) => n) };
 };
 
-/** Somebody without a link gets a large run in four colours, and can have a larger one. */
+/** Somebody without a link gets a run of medium size in four colours, and can have a larger one. */
 async function newcomer() {
   const { page, problems, close } = await openPage({ width: 390, height: 844, touch: true });
   await playable(page);
   const first = await page.evaluate(() => ({
-    size: new URLSearchParams(location.hash.slice(1)).get('s'),
+    size: new URLSearchParams(location.hash.slice(1)).get('z'),
     colours: new URLSearchParams(location.hash.slice(1)).get('c')?.split('.').length,
     dots: document.querySelectorAll('#workshop-open .dot').length,
   }));
   check(
-    'begins with a large run in four colours',
-    first.size === 'l' && first.colours === 4 && first.dots === 4,
+    'begins with a run of medium size in four colours',
+    first.size === 'm' && first.colours === 4 && first.dots === 4,
     first,
   );
-  await page.tap('label:has(input[value=xxl])');
-  await page.waitForFunction(() => location.hash.includes('s=xxl'));
+  await page.tap('label:has(input[value=l])');
+  await page.waitForFunction(() => location.hash.includes('z=l'));
   await playable(page);
   const [, wide, deep] = ((await status(page)) ?? '').match(/(\d+) × (\d+) × \d+/) ?? [];
-  check('XXL is larger than a bed', Math.max(Number(wide), Number(deep)) > 256, await status(page));
+  check(
+    'a large run is larger than a bed',
+    Math.max(Number(wide), Number(deep)) > 256,
+    await status(page),
+  );
   await page.tap('#workshop-open');
   await page.waitForTimeout(500);
   const tabs = page.locator('#workshop [role=tab]');
@@ -72,12 +76,62 @@ async function newcomer() {
   await close();
 }
 
+/** The largest size has a time instead of a height, and stands on storeys. */
+async function storeys() {
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=xxl' });
+  const size = () => page.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('z'));
+  const time = () => page.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('t'));
+  await page.waitForFunction(() => location.hash.includes('z='));
+  check('an old link leads to the same run', (await size()) === 'l', await size());
+  check('which has no field for a time', !(await page.locator('#seconds').isVisible()));
+  await page.click('#sizes label:has(input[value=xxl])');
+  await page.waitForFunction(() => location.hash.includes('t='));
+  check('size XXL has one', await page.locator('#seconds').isVisible());
+  check('and starts with 8 seconds', (await time()) === '8', await time());
+  await page.waitForFunction(() =>
+    /Storey 2 of 2/.test(document.getElementById('status')?.textContent ?? ''),
+  );
+  check('tells which storey it is at', true);
+  await playable(page);
+  const text = (await status(page)) ?? '';
+  const seconds = Number(text.match(/after ([\d.]+)\ss/)?.[1]);
+  check('rolls for about as long', Math.abs(seconds - 8) <= 0.5, text);
+  const run = await archive(page, () => page.click('#download'));
+  check('has its time in the name', run.name === 'marbleduct-emma-xxl-8s.zip', run.name);
+  const inGuide = /Pillar 1\.1/.test(run.guide) && /Floor 2\.1/.test(run.guide);
+  check('its guide knows floors and pillars', inGuide);
+  for (const view of ['apart', 'beds', 'build', 'whole']) {
+    await page.click(`label:has(input[value=${view}])`);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `out/check-storeys-${view}.png` });
+  }
+  await page.click('#workshop-open');
+  await page.click('[data-key=tab-print]');
+  const modes = await page.locator('[data-key^=mode-]').count();
+  check('comes in parts only', modes === 0, modes);
+  await page.click('#workshop .shut');
+
+  await page.fill('#seconds', '5');
+  await page.waitForFunction(() => location.hash.includes('t=5'));
+  await playable(page);
+  const quick = Number(((await status(page)) ?? '').match(/after ([\d.]+)\ss/)?.[1]);
+  check('grows again for another time', Math.abs(quick - 5) <= 0.6, await status(page));
+  await page.fill('#seconds', '1');
+  await page.locator('#seconds').blur();
+  check('knows its limits', (await page.inputValue('#seconds')) === '5');
+  await page.click('#sizes label:has(input[value=s])');
+  await playable(page);
+  check('the time goes with the size', (await time()) === null, await time());
+  check('no complaints in the console', problems.length === 0, problems);
+  await close();
+}
+
 async function desktop() {
-  const { page, problems, close } = await openPage({ hash: '#w=marbleduct&s=l' });
+  const { page, problems, close } = await openPage({ hash: '#w=marbleduct&z=m' });
   await playable(page);
   check('says what it built', /All 9 test marbles arrived/.test((await status(page)) ?? ''));
   const run = await archive(page, () => page.click('#download'));
-  check('saves all prints', run.name === 'marbleduct-marbleduct-l.zip', run.name);
+  check('saves all prints', run.name === 'marbleduct-marbleduct-m.zip', run.name);
   check(
     'one print per colour, each with a picture',
     run.prints.length === 4 && run.prints.every((p) => p.items > 0 && p.thumbnail),
@@ -93,7 +147,7 @@ async function desktop() {
   const png = readFileSync('out/check-poster.png');
   check(
     'saves a poster',
-    poster.suggestedFilename() === 'marbleduct-marbleduct-l.png' &&
+    poster.suggestedFilename() === 'marbleduct-marbleduct-m.png' &&
       png.readUInt32BE(16) === 1600 &&
       png.readUInt32BE(20) === 2000,
     poster.suggestedFilename(),
@@ -144,7 +198,7 @@ async function chance(page: Page) {
     page.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('c') ?? '');
   const own = await colours();
   check('gives a new run its own colours', own.split('.').length === 4, own);
-  await page.click('label:has(#sizes input[value=m]), #sizes label:has(input[value=m])');
+  await page.click('#sizes label:has(input[value=s])');
   await playable(page);
   check('keeps them for another size', (await colours()) === own);
   await page.click('#mix');
@@ -166,7 +220,7 @@ async function chance(page: Page) {
 }
 
 async function keyboard() {
-  const { page, problems, close } = await openPage({ hash: '#w=keys&s=s' });
+  const { page, problems, close } = await openPage({ hash: '#w=keys&z=s' });
   await playable(page);
   const seen: string[] = [];
   for (let i = 0; i < 24; i++) {
@@ -216,7 +270,7 @@ async function keyboard() {
 /** Pause, stop, restart, and the ride. */
 async function controls() {
   const { page, problems, close } = await openPage({
-    hash: '#w=marbleduct&s=m',
+    hash: '#w=marbleduct&z=s',
     width: 960,
     height: 600,
   });
@@ -310,7 +364,7 @@ async function controls() {
 
 /** The run whole, taken apart, on its beds, and step by step. */
 async function views() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&z=s&n=3' });
   await playable(page);
   const look = () =>
     page.evaluate(() => {
@@ -363,7 +417,7 @@ async function views() {
 
 /** All settings for colours and prints. */
 async function workshop() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&z=s&n=3' });
   await playable(page);
   const ready = () =>
     page.waitForFunction(() => !(document.getElementById('download') as any).disabled, null, {
@@ -423,7 +477,7 @@ async function workshop() {
 /** Everything at the wrong moment: settings while a run grows, stop while its parts are exchanged. */
 /** No marble rolls before the whole run is there with every part in its place. */
 async function patient() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&z=s&n=3' });
   // As text: the loader puts names into functions that the page does not know.
   await page.evaluate(`(() => {
     window.seen = { early: 0, first: 0, moving: false };
@@ -479,7 +533,7 @@ async function patient() {
   check('and stop calls it off', !stopped.came, stopped);
 
   await page.evaluate(() => {
-    location.hash = '#w=Pisa&s=s&v=apart';
+    location.hash = '#w=Pisa&z=s&v=apart';
   });
   await page.waitForTimeout(500);
   const linked = await after(() => playable(page), 3000);
@@ -491,7 +545,7 @@ async function patient() {
 }
 
 async function nimble() {
-  const { page, problems, close } = await openPage({ hash: '#w=Emma&s=s&n=3' });
+  const { page, problems, close } = await openPage({ hash: '#w=Emma&z=s&n=3' });
   const at = (key: string) => page.locator(`[data-key="${key}"]`);
   const ready = () =>
     page
@@ -560,7 +614,7 @@ async function nimble() {
   await page.fill('#input', 'Pisa');
 
   await page.evaluate(() => {
-    location.hash = '#w=Pisa&s=s&c=10700.10400&p=stripes';
+    location.hash = '#w=Pisa&z=s&c=10700.10400&p=stripes';
   });
   await page.waitForFunction(
     () => /1 print\b/.test(document.getElementById('status')?.textContent ?? ''),
@@ -574,7 +628,7 @@ async function nimble() {
     saved.name,
   );
   await page.evaluate(() => {
-    location.hash = '#w=Noah&s=s&c=10700.10400&o=0-1';
+    location.hash = '#w=Noah&z=s&c=10700.10400&o=0-1';
   });
   await page.waitForTimeout(500);
   check('and keeps what was painted by hand', (await get('o')) === '0-1', await get('o'));
@@ -592,7 +646,7 @@ async function nimble() {
 
 /** What only happens on phones, on weak connections or once a night. */
 async function rough() {
-  const phone = await openPage({ hash: '#w=Emma&s=s', width: 390, height: 844, touch: true });
+  const phone = await openPage({ hash: '#w=Emma&z=s', width: 390, height: 844, touch: true });
   await playable(phone.page);
   await phone.page.tap('#ride');
   await phone.page.waitForTimeout(1200);
@@ -609,12 +663,12 @@ async function rough() {
   await phone.page.tap('#ride');
   await phone.page.waitForTimeout(700);
   await phone.page.tap('label:has(input[value=m])');
-  await phone.page.waitForFunction(() => location.hash.includes('s=m'));
+  await phone.page.waitForFunction(() => location.hash.includes('z=m'));
   check('the controls are back after the ride', true);
   await phone.close();
 
   const small = await openPage({
-    hash: `#${new URLSearchParams({ w: 'I ♥ Kyōto 東', s: 'l' })}`,
+    hash: `#${new URLSearchParams({ w: 'I ♥ Kyōto 東', z: 'm' })}`,
     width: 700,
     height: 900,
     locale: 'de-DE',
@@ -629,7 +683,7 @@ async function rough() {
   await small.page.screenshot({ path: 'out/check-long-status.png' });
   await small.close();
 
-  const { page, close } = await openPage({ hash: '#w=marbleduct&s=s', width: 1200, height: 800 });
+  const { page, close } = await openPage({ hash: '#w=marbleduct&z=s', width: 1200, height: 800 });
   await playable(page);
   const word = () =>
     page.evaluate(() => {
@@ -637,7 +691,7 @@ async function rough() {
       return Math.max(...lines.map((e) => (e as HTMLElement).offsetWidth)) / innerWidth;
     });
   await page.evaluate(() => {
-    location.hash = '#w=Łōřşğł&s=s';
+    location.hash = '#w=Łōřşğł&z=s';
   });
   await playable(page);
   await page.waitForTimeout(500);
@@ -698,7 +752,7 @@ async function rough() {
 
 /** Things people do faster than the page expects. */
 async function hasty() {
-  const { page, problems, close } = await openPage({ hash: '#w=&s=m' });
+  const { page, problems, close } = await openPage({ hash: '#w=&z=m' });
   await playable(page);
   check('an empty link still shows a run', (await page.inputValue('#input')) === 'marbleduct');
 
@@ -732,7 +786,7 @@ async function hasty() {
   check('so does the test piece', piece.name === 'marbleduct-test-piece-16mm.3mf', piece);
   await playable(page);
   const tip = (await status(page)) ?? '';
-  check('the hint for the test piece stays', /slide together by hand/.test(tip), tip);
+  check('the hint for the test piece stays', /slide into the one with the switch/.test(tip), tip);
 
   await page.fill('#input', '');
   await page.click('label:has(input[value=s])');
@@ -754,7 +808,7 @@ async function offline(what: string, file: RegExp, comesBack: boolean) {
   let blocked = 0;
   let down = true;
   const { page, close } = await openPage({
-    hash: '#w=offline&s=s',
+    hash: '#w=offline&z=s',
     prepare: async (page) => {
       await page.context().route(file, (route) => {
         if (!down) return route.continue();
@@ -801,7 +855,7 @@ async function swipe(page: Page, dx: number, dy: number) {
 /** On phones the run has the first window to itself, and the page scrolls under it. */
 async function scrolling() {
   const { page, problems, close } = await openPage({
-    hash: '#w=marbleduct&s=s',
+    hash: '#w=marbleduct&z=s',
     width: 390,
     height: 664,
     touch: true,
@@ -897,11 +951,11 @@ async function scrolling() {
   );
 
   // The marble rolls into its place between its neighbours and goes under the run with them.
-  await page.tap('#features article:nth-child(4) button');
+  await page.tap('#features article:nth-child(5) button');
   await page.waitForTimeout(1500);
   const apart = await page.evaluate(() => location.hash);
   check('a part of the text shows itself on the run', /v=apart/.test(apart), apart);
-  await page.tap('#features article:nth-child(5) button');
+  await page.tap('#features article:nth-child(6) button');
   const rolls = await page
     .waitForFunction(() => (window as any).marbleduct.stage.stats.marbles > 0, null, {
       timeout: 6000,
@@ -935,9 +989,9 @@ async function scrolling() {
   await close();
 }
 
-async function phone(width: number, height: number, locale = 'en-US') {
+async function phone(width: number, height: number, locale = 'en-US', size = 's') {
   const { page, problems, close } = await openPage({
-    hash: '#w=Pont+du+Gard&s=s',
+    hash: `#w=Pont+du+Gard&z=${size}`,
     width,
     height,
     scale: 3,
@@ -945,7 +999,7 @@ async function phone(width: number, height: number, locale = 'en-US') {
     reducedMotion: true,
   });
   await playable(page);
-  const name = `${width}x${height}-${locale.slice(0, 2)}`;
+  const name = `${width}x${height}-${locale.slice(0, 2)}-${size.slice(0, 3)}`;
   const scrolls = width < 600;
   if (scrolls) await firstWindow(page, name, width, height);
   // The longest of what the bar over the run can show.
@@ -1052,6 +1106,7 @@ const GROUPS: Record<string, (() => Promise<void>)[]> = {
   visit: [desktop, keyboard, newcomer],
   play: [hasty, rough, controls, scrolling],
   workshop: [views, patient, workshop, nimble],
+  storeys: [storeys],
   offline: [
     () => offline('the geometry kernel', /manifold.*\.wasm/, true),
     () => offline('the generator', /generator\.worker/, false),
@@ -1066,6 +1121,8 @@ const GROUPS: Record<string, (() => Promise<void>)[]> = {
   ],
   german: [
     () => phone(390, 844, 'de-DE'),
+    // With the field for the seconds.
+    () => phone(390, 844, 'de-DE', 'xxl&t=5'),
     () => phone(844, 390, 'de-DE'),
     () => phone(320, 568, 'de-DE'),
     () => phone(375, 667, 'de-DE'),

@@ -12,7 +12,7 @@ async function monkey(touch: boolean): Promise<boolean> {
   const rng = createRng(`monkey ${seed} ${name}`);
   const size = touch ? { width: 390, height: 844 } : { width: 1200, height: 800 };
   const { page, problems, close } = await openPage({
-    hash: '#w=monkey&s=s',
+    hash: '#w=monkey&z=s',
     scale: 1,
     touch,
     ...size,
@@ -47,8 +47,8 @@ async function monkey(touch: boolean): Promise<boolean> {
     '[data-key=file-0]',
     '[data-key=part-1-0]',
     '#down',
-    '#features article:nth-child(4) button',
-    '#features article:nth-child(6) button',
+    '#features article:nth-child(5) button',
+    '#features article:nth-child(7) button',
     '#features-piece',
   ];
   const press = (target: string) => page.click(target, { timeout: 400, noWaitAfter: true });
@@ -57,6 +57,7 @@ async function monkey(touch: boolean): Promise<boolean> {
     [3, () => press(`label:has(input[value=${rng.pick(['s', 'm', 'l', 'xxl'])}])`)],
     [2, () => press('#workshop-open')],
     [9, () => press(rng.pick(settings))],
+    [1, () => page.fill('#seconds', rng.pick(['8', '1', '99', '']), { timeout: 400 })],
     [2, () => page.fill('.far input', String(rng.int(0, 100)), { timeout: 400 })],
     [2, () => page.selectOption('#marble', rng.pick(['14', '16', '18']), { timeout: 400 })],
     [3, () => page.keyboard.type(rng.pick(['Anna', 'ß', '♥', ' ', 'x y z', '<b>']), { delay: 20 })],
@@ -69,7 +70,7 @@ async function monkey(touch: boolean): Promise<boolean> {
           (w) => {
             location.hash = w;
           },
-          rng.pick(['#w=Pisa&s=s', '#w=&s=q', '#%', '#w=Łódź&d=18']),
+          rng.pick(['#w=Pisa&s=s', '#w=&z=q', '#%', '#w=Łódź&d=18', '#w=Oslo&z=xxl&t=99']),
         ),
     ],
     [
@@ -104,7 +105,7 @@ async function monkey(touch: boolean): Promise<boolean> {
   await page.setViewportSize(size);
   await page.click('#workshop .shut', { timeout: 500 }).catch(() => {});
   await page.evaluate(() => {
-    location.hash = `#w=after&s=${location.hash.includes('s=s') ? 'm' : 's'}`;
+    location.hash = `#w=after&z=${location.hash.includes('z=s') ? 'm' : 's'}`;
   });
   await page.waitForFunction(() =>
     /after/.test(document.getElementById('word')?.textContent ?? ''),

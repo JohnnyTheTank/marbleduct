@@ -47,6 +47,8 @@ export interface StressReport {
 export interface StressOptions {
   /** End the test with the first failure. */
   failFast?: boolean;
+  /** Ends the test after the first trial, unless that one was as it should be. */
+  first?: (result: RunResult) => boolean;
   onTrial?: (id: TrialId, result: RunResult) => Promise<void> | void;
   /** Who rolls the marbles. Without it, one trial follows the other right here. */
   roll?: (mesh: MeshData, plan: Plan, index: number) => Promise<RunResult>;
@@ -87,6 +89,13 @@ export async function stressTest(
       }
     }
   };
+  if (options.first) {
+    const result = await roll(mesh, plan, next++);
+    results[0] = result;
+    if (failFast && result.outcome !== 'finished') over = true;
+    await onTrial?.(TRIALS[0].id, result);
+    if (!options.first(result)) over = true;
+  }
   await Promise.all(Array.from({ length: abreast }, lane));
   const trials = TRIALS.flatMap(({ id }, i) => {
     const result = results[i];

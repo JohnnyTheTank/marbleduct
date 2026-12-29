@@ -1,17 +1,18 @@
 /**
  * Measures the page in the installed Chrome: npx tsx scripts/fps.ts [word] [size] [WxH@scale] [--window]
+ * Size xxl takes its seconds along: xxl30.
  * Headless Chrome runs without a frame limit here, so the numbers show how much room is left.
  * With --window a real window follows the display's refresh rate.
  */
 import { openPage, playable } from './browser.ts';
 
 const plain = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-const [word = 'marbleduct', size = 'l', dims = '1512x860@2'] = plain;
+const [word = 'marbleduct', size = 'm', dims = '1512x860@2'] = plain;
 const inWindow = process.argv.includes('--window');
 const [area, scale] = dims.split('@');
 const [width, height] = area.split('x').map(Number);
 const { page, problems, close } = await openPage({
-  hash: `#${new URLSearchParams({ w: word, s: size })}`,
+  hash: `#${new URLSearchParams({ w: word, z: size.replace(/\d+$/, ''), t: size.replace(/\D+/, '') })}`,
   width,
   height,
   scale: Number(scale ?? 2),

@@ -1,9 +1,10 @@
 import { soften } from './edges.ts';
-import { fromMesh, type MeshData, toMesh } from './geometry.ts';
+import { buildRun, fromMesh, join, type MeshData, toMesh } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import { flawsOf, withoutLumps } from './parts.ts';
+import { moved } from './pose.ts';
 import { checkPrint, type Floating } from './printcheck.ts';
-import type { RunResult } from './sim.ts';
+import { type RunResult, rollMarble } from './sim.ts';
 import { runTrial } from './stress.ts';
 import type { Plan } from './types.ts';
 
@@ -21,13 +22,54 @@ export interface Crew {
   soften(mesh: MeshData, width: number): Promise<Softened>;
   /** Rolls the marbles of one trial, by its number. */
   trial(mesh: MeshData, plan: Plan, index: number): Promise<RunResult>;
+  /** Rolls one marble through a draft, to see how long it takes. */
+  clock(draft: Draft): Promise<Clocked>;
 }
 
 /** Does one job after the other, right here. */
 export const alone = (k: ManifoldToplevel): Crew => ({
   soften: async (mesh, width) => softened(k, mesh, width),
   trial: async (mesh, plan, index) => runTrial(mesh, plan, index),
+  clock: async (draft) => clocked(k, draft),
 });
+
+/** A plan that nobody has built yet. */
+export interface Draft {
+  plan: Plan;
+  /** Height at which it stands, and what is below. */
+  z: number;
+  under: MeshData | null;
+  /** All that the marble rolls through. */
+  course: Plan;
+  /** The time that it should take, in seconds. */
+  goal: number;
+}
+
+export interface Clocked {
+  /** Seconds that two marbles took, which fell in side by side; nothing if one got lost. */
+  times: [number, number] | null;
+  /** The draft and what is below it. */
+  mesh: MeshData;
+}
+
+/** A draft that is further off than this need not be rolled through again, in seconds. */
+const HOPELESS = 1.6;
+
+/**
+ * Builds a draft without the windows, which marbles do not notice, and rolls two of them. They go
+ * round in the hoppers in their own ways. Where they need about the same time, others will as well.
+ */
+export function clocked(k: ManifoldToplevel, { plan, z, under, course, goal }: Draft): Clocked {
+  const solid = buildRun(k, plan, { windows: false });
+  const own = moved(toMesh(solid), { turn: [0, 0, 0, 1], shift: [0, 0, z] });
+  solid.delete();
+  const mesh = under ? join([under, own]) : own;
+  const first = runTrial(mesh, course, 0);
+  if (first.outcome !== 'finished') return { times: null, mesh };
+  if (Math.abs(first.time - goal) > HOPELESS) return { times: [first.time, first.time], mesh };
+  const second = rollMarble(mesh, course, { offset: [1, 1] });
+  return { times: second.outcome === 'finished' ? [first.time, second.time] : null, mesh };
+}
 
 /** Where softening an edge leaves something in the air, this much around it stays as it was, in mm. */
 const KEEP = { half: 3, below: 4, above: 1 };
