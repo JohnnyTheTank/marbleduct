@@ -211,9 +211,17 @@ The large size came later and was tested with 24 words in four colours. All of t
 together and fit a bed of 256 mm, 18 of them with the first plan. The median has 1.63 m of track, rolls for 7.2 s, takes
 545 cm³ and comes in 9 parts on 5 beds. Every one of them has a switch.
 
-XXL was tested with 12 words for 30 seconds each. All of them ended in a run, 11 within half a second of the wish and
-the last one 0.6 seconds off. All parts, floors and pillars fit together and fit a bed of 256 mm. The median has 4.57 m of
-track and comes in 101 pieces on 21 beds. It takes the page about a minute to grow one, sometimes two.
+XXL was tested with 12 words for each of three times. All 36 ended in a run, 34 of them within half a second of the wish
+and the other two less than 0.8 seconds off. Every part fits a bed of 256 mm:
+
+| XXL, median | Track  | Rolling time | Bodies, with floors and pillars | Beds | Time to grow |
+| ----------- | ------ | ------------ | ------------------------------- | ---- | ------------ |
+| 8 seconds   | 1.62 m | 8.0 s        | 38                              | 12   | 17 s         |
+| 15 seconds  | 2.28 m | 15.1 s       | 42                              | 12   |              |
+| 30 seconds  | 4.57 m | 30.1 s       | 101                             | 21   | 90 to 110 s  |
+
+The time to grow is that of three words for 8 seconds and two for 30. In 2 of the 36 runs, one part can still be tipped
+over by hand in one direction while the run is being put together. All others are held by their joints.
 
 Several marbles at once, on 90 runs from tiny to medium:
 
