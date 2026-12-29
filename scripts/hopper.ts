@@ -28,7 +28,7 @@ for (let s = 0; s <= 90; s += 2.5)
   });
 const plan: Plan = {
   seed: 'bench',
-  size: SIZES.m,
+  size: SIZES.s,
   track,
   pieces: [{ kind: 'straight', chunks: [line] }],
   start: { x: -30, y: 0, z: 40, hopper: { x: -30 - (track.hopper.radius - track.rc), y: 0 } },

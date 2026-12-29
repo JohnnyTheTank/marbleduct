@@ -27,7 +27,7 @@ const straight = (length: number, grade: number): Plan => {
   }
   return {
     seed: 'x',
-    size: SIZES.l,
+    size: SIZES.m,
     track: t,
     pieces: [{ kind: 'straight', chunks: [samples] }],
     start: { x: -length / 2, y: 0, z: samples[0].z, hopper: { x: -length / 2, y: 0 } },
@@ -58,7 +58,7 @@ console.log(
 for (const refine of [1, 2, 4]) {
   const times: number[] = [];
   for (let i = 0; i < 6; i++) {
-    const q = planRun(`seed ${i}`, SIZES.m, t)!;
+    const q = planRun(`seed ${i}`, SIZES.s, t)!;
     if (refine > 1)
       for (const piece of q.pieces) piece.chunks = piece.chunks.map((c) => densify(c, refine));
     const m = buildRun(k, q, { windows: false });

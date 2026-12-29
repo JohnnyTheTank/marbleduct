@@ -1,5 +1,6 @@
 /** The run as a poster to share or to hang up, drawn like the page. */
 import { fileName } from '../core/names.ts';
+import { sizeName } from '../core/params.ts';
 import type { Palette } from './palettes.ts';
 import type { Poster } from './poster.ts';
 import type { RunSummary } from './protocol.ts';
@@ -18,7 +19,7 @@ export interface Picture {
 export async function drawPicture(
   stage: Stage,
   poster: Poster,
-  { word, size, marble }: RunSummary,
+  { word, size, seconds, marble }: RunSummary,
   palette: Palette,
 ): Promise<Picture> {
   const canvas = document.createElement('canvas');
@@ -59,7 +60,7 @@ export async function drawPicture(
 
   const data = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!data) throw new Error('The browser could not write the picture.');
-  return { name: `${fileName(word, size, marble)}.png`, data };
+  return { name: `${fileName(word, sizeName(size, seconds), marble)}.png`, data };
 }
 
 /** The rows of a picture that are not empty, shadows left out. */

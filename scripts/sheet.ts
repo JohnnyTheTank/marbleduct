@@ -11,9 +11,9 @@ const words = list.map((entry) => entry.split(':'));
 const files = words.map((_, i) => `out/sheet-${i}.png`);
 
 async function picture(i: number): Promise<void> {
-  const [word, size = 'm'] = words[i];
+  const [word, size = 's'] = words[i];
   const { page, problems, close } = await openPage({
-    hash: `#${new URLSearchParams({ w: word, s: size })}`,
+    hash: `#${new URLSearchParams({ w: word, z: size })}`,
     width,
     height,
     scale: 2,

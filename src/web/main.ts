@@ -1,17 +1,34 @@
 import './style.css';
-import { stepsOf, titlesOf } from '../core/guide.ts';
+import { listOf, stepsOf, titlesOf } from '../core/guide.ts';
 import { FLIPPER, paint as shareColours } from '../core/paint.ts';
-import { SIZES, type SizeId, USUAL } from '../core/params.ts';
+import {
+  SECONDS,
+  type SizeId,
+  secondsWithin,
+  sizeName,
+  storeysFor,
+  USUAL,
+} from '../core/params.ts';
 import { type Print, stripeHeights } from '../core/prints.ts';
 import { normalizeSeed } from '../core/rng.ts';
 import { TEST_MARBLES, TRIALS } from '../core/stress.ts';
 import { aboutHeads, aboutText, decimal, type Key, language, setLanguage, t } from './i18n.ts';
-import { type Look, PLAIN, readLook, spoolsOf, stockOf, writeLook } from './look.ts';
+import {
+  type Look,
+  PLAIN,
+  readLook,
+  readSize,
+  spoolsOf,
+  stockOf,
+  writeLook,
+  writeSize,
+} from './look.ts';
 import { mix, surprises } from './mix.ts';
 import { type Palette, pageFor, paletteFor } from './palettes.ts';
 import { drawPicture } from './picture.ts';
 import { Poster } from './poster.ts';
 import type {
+  Floor,
   GeneratorMessage,
   GeneratorRequest,
   PhysicsMessage,
@@ -36,6 +53,7 @@ const download = $<HTMLButtonElement>('download');
 const picture = $<HTMLButtonElement>('picture');
 const marble = $<HTMLSelectElement>('marble');
 const sizes = document.querySelectorAll<HTMLInputElement>('input[name=size]');
+const seconds = $<HTMLInputElement>('seconds');
 const about = $<HTMLDialogElement>('about');
 const playButtons = ['drop', 'rain', 'ride', 'pause', 'stop', 'restart'].map((id) =>
   $<HTMLButtonElement>(id),
@@ -98,32 +116,61 @@ const report = (next: () => string) => {
   if (!hint) say(next);
 };
 
-function settings(): { word: string; size: SizeId; marble: number } {
-  const size = [...sizes].find((r) => r.checked)?.value ?? USUAL.size;
-  return { word: input.value.trim(), size: size as SizeId, marble: Number(marble.value) };
+interface Settings {
+  word: string;
+  size: SizeId;
+  /** Only size XXL goes by it. */
+  seconds: number;
+  marble: number;
+}
+
+function settings(): Settings {
+  const size = ([...sizes].find((r) => r.checked)?.value ?? USUAL.size) as SizeId;
+  const time = seconds.value ? secondsWithin(seconds.valueAsNumber) : SECONDS.usual;
+  return { word: input.value.trim(), size, seconds: time, marble: Number(marble.value) };
+}
+
+/** How runs of the other sizes are printed, while size XXL is chosen. */
+let otherwise: Look['making']['mode'] | null = null;
+
+/** Size XXL has a field for its time, and there is only one way to print it. */
+function suit(): void {
+  const { size } = settings();
+  const { mode } = look.making;
+  $('time').hidden = size !== 'xxl';
+  if (size === 'xxl' && mode !== 'parts') {
+    otherwise = mode;
+    look = { ...look, making: { ...look.making, mode: 'parts' } };
+  } else if (size !== 'xxl' && otherwise) {
+    look = { ...look, making: { ...look.making, mode: otherwise } };
+    otherwise = null;
+  }
 }
 
 function readAddress(): void {
   const hash = new URLSearchParams(location.hash.slice(1));
   const word = (hash.get('w') ?? '').slice(0, 40);
   input.value = normalizeSeed(word) ? word : FIRST_WORD;
-  const wish = hash.get('s') ?? USUAL.size;
-  const size = Object.hasOwn(SIZES, wish) ? wish : USUAL.size;
+  const { size, seconds: time } = readSize(hash);
   for (const r of sizes) r.checked = r.value === size;
+  seconds.value = String(time);
   const d = hash.get('d') ?? '16';
   marble.value = [...marble.options].some((o) => o.value === d) ? d : '16';
   look = readLook(hash);
+  otherwise = null;
   // Who comes without a link gets colours that nobody else has.
   if (!hash.has('w')) look = { ...look, spools: mix(look.count, []) };
+  suit();
   // A run in one piece has nothing to take apart.
   const views = look.making.mode === 'parts' ? VIEWS : (['whole', 'beds'] as const);
   view = { ...WHOLE, kind: views.find((v) => v === hash.get('v')) ?? 'whole' };
 }
 
 function writeAddress(): void {
-  const { size, marble: d } = settings();
+  const { size, seconds: time, marble: d } = settings();
   // The field may be empty or on its way to another word.
-  const hash = new URLSearchParams({ w: painted, s: size });
+  const hash = new URLSearchParams({ w: painted });
+  writeSize(size, time, hash);
   if (d !== 16) hash.set('d', String(d));
   writeLook(look, hash);
   if (view.kind !== 'whole') hash.set('v', view.kind);
@@ -188,23 +235,41 @@ function colour(shown: Look = look): number[] {
 /** Brings the panel up to date with everything that is known by now. */
 function refresh(): void {
   const numbers = colour();
+  const xxl = settings().size === 'xxl';
+  const storeys = bodies.some((b) => b.storey !== undefined);
+  const names = titles();
   const extras = {
     letters: current?.letters ?? false,
     flipper: (current?.forks.length ?? 0) > 0,
-    plate: look.making.mode === 'parts' && look.making.base,
+    plate: storeys
+      ? ('frame' as const)
+      : look.making.mode === 'parts' && look.making.base
+        ? ('plate' as const)
+        : null,
   };
   workshop.show({
     look,
     spools: spoolsOf(look, paletteFor(painted)),
     stock: stockOf(look, paletteFor(painted)),
-    parts: partsOf(current?.zones ?? [], extras, numbers),
+    parts: partsOf(current?.zones ?? [], extras, numbers, (zone) => {
+      const i = storeys ? bodies.findIndex((b) => b.zones.includes(zone)) : -1;
+      return names[i] ?? null;
+    }),
     top: topOfRun(),
     prints,
     costs,
-    titles: titles(),
+    contents: ({ items }) =>
+      listOf(
+        items.map((x) => x.body),
+        bodies,
+        names,
+        language(),
+      ),
     slots: bodies.map((b) => b.slots),
     mixed: shelved.length > 0,
     surprise: surprises.colours,
+    xxl,
+    storeys: xxl && storeysFor(settings().seconds) > 1,
     notice,
   });
   showViews();
@@ -351,9 +416,9 @@ let lastWord = '';
  * but what a link has `given` stays.
  */
 function grow(given = false): boolean {
-  const { word, size, marble: d } = settings();
+  const { word, size, seconds: time, marble: d } = settings();
   if (broken || !normalizeSeed(word)) return false;
-  const key = `${word}/${size}/${d}`;
+  const key = `${word}/${size === 'xxl' ? sizeName(size, time) : size}/${d}`;
   if (key === lastKey) return false;
   // Parts that were painted by hand belong to the run they were painted on.
   if (lastKey && !given)
@@ -361,6 +426,7 @@ function grow(given = false): boolean {
   const seed = normalizeSeed(word);
   if (!given && lastWord && seed !== lastWord && surprises.colours) look = mixed();
   lastWord = seed;
+  suit();
   lastKey = key;
   request++;
   turn++;
@@ -380,9 +446,10 @@ function grow(given = false): boolean {
   sweep();
   leaving = true;
   paint(word);
-  say(() => t('planning'));
+  const of = size === 'xxl' ? storeysFor(time) : 1;
+  say(() => onFloor(of > 1 ? { n: 0, of } : undefined, t('planning')));
   writeAddress();
-  ask({ type: 'generate', id: request, turn, word, size, marble: d, wish: wish() });
+  ask({ type: 'generate', id: request, turn, word, size, seconds: time, marble: d, wish: wish() });
   return true;
 }
 
@@ -460,6 +527,10 @@ function giveUp(message: string): void {
 for (const worker of [generator, physics])
   worker.onerror = (event) => giveUp(event.message || 'A worker could not be loaded.');
 
+/** Says which storey it is about, if there are several. */
+const onFloor = (storey: Floor | undefined, text: string) =>
+  storey ? t('storey', { n: storey.n + 1, of: storey.of, text }) : text;
+
 generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
   if (broken) return;
   const answered = data.type === 'file' ? data.what === 'run' : data.type === 'missed';
@@ -481,11 +552,14 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
   }
   if (data.id !== request) return;
   switch (data.type) {
+    case 'storey':
+      report(() => onFloor(data.storey, t('planning')));
+      break;
     case 'planned':
       stage.showPath(data.path);
       trials = 0;
       grown = false;
-      report(() => t('building', { length: decimal(data.length / 1000, 2) }));
+      report(() => onFloor(data.storey, t('building', { length: decimal(data.length / 1000, 2) })));
       break;
     case 'built':
       current = data.run;
@@ -512,11 +586,13 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
       if (trials < TRIALS.length) {
         const { id } = TRIALS[trials];
         const n = trials + 1;
-        report(() => t('testing', { n, of: TRIALS.length, name: t(`test_${id}`) }));
+        report(() =>
+          onFloor(data.storey, t('testing', { n, of: TRIALS.length, name: t(`test_${id}`) })),
+        );
       }
       break;
     case 'rejected':
-      report(() => t('rejected'));
+      report(() => onFloor(data.storey, t(data.late ? 'late' : 'rejected')));
       break;
     case 'done':
       if (data.turn === turn) {
@@ -552,7 +628,7 @@ generator.onmessage = ({ data }: MessageEvent<GeneratorMessage>) => {
         break;
       }
       console.error(data.message);
-      say(() => t('failed'));
+      say(() => t(settings().size === 'xxl' ? 'failedLong' : 'failed'));
       break;
   }
 };
@@ -725,7 +801,22 @@ function resize(): void {
   }
   grow();
 }
-for (const r of sizes) r.addEventListener('change', resize);
+for (const r of sizes)
+  r.addEventListener('change', () => {
+    suit();
+    layout();
+    resize();
+  });
+seconds.addEventListener('input', () => {
+  clearTimeout(typing);
+  // A single digit may be the first of two.
+  typing = window.setTimeout(resize, 700);
+});
+seconds.addEventListener('change', () => {
+  clearTimeout(typing);
+  seconds.value = String(settings().seconds);
+  resize();
+});
 let byPointer = false;
 window.addEventListener('pointerdown', () => {
   byPointer = true;
@@ -767,10 +858,19 @@ window.addEventListener('hashchange', () => {
   changeView(next);
 });
 
+/** Shows what the largest size is like. */
+function tryStoreys(): void {
+  for (const r of sizes) r.checked = r.value === 'xxl';
+  suit();
+  layout();
+  resize();
+}
+
 /** What each part of the text about the page can show with the run above it. */
 const SHOWN: { text: Key; act: () => void; able?: () => boolean }[][] = [
   [{ text: 'newRun', act: newRun }],
   [],
+  [{ text: 'huge', act: tryStoreys }],
   [{ text: 'rain', act: () => play(RAIN.count, RAIN.every), able: () => playable }],
   [
     {

@@ -10,6 +10,7 @@ import {
   SCHEMES,
   type Scheme,
   SLOTS,
+  slotOf,
 } from '../core/paint.ts';
 import { type Cost, type Print, stripeHeights } from '../core/prints.ts';
 import type { ZoneKind } from '../core/split.ts';
@@ -33,14 +34,17 @@ export interface Bench {
   /** The jobs, null while they are being worked out. */
   prints: readonly Print[] | null;
   costs: Record<Mode, Cost> | null;
-  /** Names of the bodies in the jobs. */
-  titles: readonly string[];
+  /** Names of what is in a job. */
+  contents: (print: Print) => string[];
   /** Slots of the bodies in the jobs. */
   slots: readonly (readonly number[])[];
   /** Whether every new run gets new colours. */
   surprise: boolean;
   /** Whether there are colours from before the last mix. */
   mixed: boolean;
+  /** Size XXL, which only comes in parts, and whether it has several storeys. */
+  xxl: boolean;
+  storeys: boolean;
   /** What there is to say while there are no jobs. */
   notice: Key | null;
 }
@@ -67,11 +71,15 @@ function h<K extends keyof HTMLElementTagNameMap>(
 
 const label = (f: Filament) => f[language()];
 
-/** The names of all parts, counted where there are several of a kind. */
+/**
+ * The names of all parts, counted where there are several of a kind. Storeys have so many that their
+ * zones are `named` like the bodies.
+ */
 export function partsOf(
   zones: readonly ZoneKind[],
-  extras: { letters: boolean; flipper: boolean; plate: boolean },
+  extras: { letters: boolean; flipper: boolean; plate: Key | null },
   colours: readonly number[],
+  named: (zone: number) => string | null = () => null,
 ): Part[] {
   const out: Part[] = [];
   // Counted from the start, the way the marble comes.
@@ -82,12 +90,14 @@ export function partsOf(
     seen[kind] = n;
     const several = zones.filter((z) => z === kind).length > 1;
     const name = kindName(kind, language());
-    out.push({ slot: i, name: several ? `${name} ${n}` : name, colour: colours[i] });
+    const slot = slotOf(i);
+    const counted = several ? `${name} ${n}` : name;
+    out.push({ slot, name: named(i) ?? counted, colour: colours[slot] });
   }
   const extra = (slot: number, name: string) => out.push({ slot, name, colour: colours[slot] });
   if (extras.flipper) extra(FLIPPER, t('flipper'));
   if (extras.letters) extra(LETTERS, t('letters'));
-  if (extras.plate) extra(PLATE, t('plate'));
+  if (extras.plate) extra(PLATE, t(extras.plate));
   return out;
 }
 
@@ -468,7 +478,15 @@ export class Workshop {
     return h('label', { class: 'slider' }, h('span', { class: 'line' }, name, output), input);
   }
 
-  private modes({ look, costs }: Bench): HTMLElement {
+  private modes({ look, costs, xxl }: Bench): HTMLElement {
+    if (xxl)
+      return h(
+        'section',
+        {},
+        h('h3', {}, t('mode_parts')),
+        h('p', { class: 'hint' }, `${t('mode_parts_text')} ${t('onlyParts')}`),
+        h('p', { class: 'hint cost' }, costs ? costText(costs.parts) : '\u00a0'),
+      );
     const list = h('fieldset', { class: 'modes' }, h('legend', {}, t('mode')));
     for (const mode of MODES) {
       const input = h('input', {
@@ -493,7 +511,7 @@ export class Workshop {
     return h('section', {}, h('h3', {}, t('mode')), list);
   }
 
-  private settings({ look }: Bench): HTMLElement {
+  private settings({ look, xxl, storeys }: Bench): HTMLElement {
     const { making } = look;
     const section = h('section', { class: 'settings' });
 
@@ -540,9 +558,10 @@ export class Workshop {
       section.append(h('label', { class: 'line switch' }, h('span', {}, text), input));
     };
     if (making.mode === 'stripes') check('ams', t('ams'));
-    if (making.mode === 'parts') {
+    // Storeys stand on a plate anyway, and every part of them is on its own.
+    if (making.mode === 'parts' && !storeys) {
       check('base', t('base'));
-      check('small', t('divide'));
+      if (!xxl) check('small', t('divide'));
     }
 
     const mm = (v: number) => `${decimal(v, 2).replace(/0$/, '')} mm`;
@@ -575,7 +594,7 @@ export class Workshop {
   }
 
   private files(bench: Bench): HTMLElement {
-    const { look, spools, prints, titles, slots, notice } = bench;
+    const { look, spools, prints, contents, slots, notice } = bench;
     const { mode, ams } = look.making;
     const section = h('section', { class: 'files' }, h('h3', {}, t('files')));
     if (!prints) {
@@ -622,7 +641,7 @@ export class Workshop {
                   ),
                 ]
               : []),
-            h('p', { class: 'hint' }, items.map(({ body }) => titles[body]).join(', ')),
+            h('p', { class: 'hint' }, contents(print).join(', ')),
             h(
               'p',
               { class: 'hint' },

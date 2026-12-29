@@ -6,10 +6,10 @@
 import { execFileSync } from 'node:child_process';
 import { openPage, playable } from './browser.ts';
 
-const [out, word, size = 'm'] = process.argv.slice(2);
+const [out, word, size = 's'] = process.argv.slice(2);
 const height = Number(process.env.HEIGHT ?? 480);
 const { page, problems, close } = await openPage({
-  hash: `#${new URLSearchParams({ w: word, s: size })}`,
+  hash: `#${new URLSearchParams({ w: word, z: size })}`,
   width: 1200,
   height,
   scale: 2,

@@ -99,20 +99,20 @@ export interface SkyVolume {
 }
 
 const SUB = 2;
+/** Runs up to size L stay below that with cells of 3 mm. */
+const MOST_CELLS = 2.5e6;
 
 /**
  * How much sky every point in space sees. For each of 25 directions, light is carried down layer by
  * layer through a voxel copy of the solid. The shader then needs a single texture read for soft
  * shading that a screen-space effect would have to compute every frame.
  */
-export function bakeSky(
-  mesh: MeshData,
-  min: readonly number[],
-  max: readonly number[],
-  cell = 3,
-): SkyVolume {
+export function bakeSky(mesh: MeshData, min: readonly number[], max: readonly number[]): SkyVolume {
   // Room for the soft shade on the ground around the run.
   const margin = 42;
+  const room = (max[0] - min[0] + 2 * margin) * (max[1] - min[1] + 2 * margin) * max[2];
+  // Several storeys would take too long in such small steps.
+  const cell = Math.max(3, Math.cbrt(room / MOST_CELLS));
   const x0 = min[0] - margin;
   const y0 = min[1] - margin;
   const z0 = -cell;

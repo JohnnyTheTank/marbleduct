@@ -10,7 +10,7 @@ import { dist, lerp, square } from './dmath.ts';
 import { Arena, FOOT_HALF, fromMesh, type MeshData, sweep, toMesh, type V2 } from './geometry.ts';
 import type { Manifold, ManifoldToplevel } from './kernel.ts';
 import type { TrackSpec } from './params.ts';
-import { FINISH_WALL, funnelSurface, NAMEPLATE_DEPTH } from './planner.ts';
+import { FINISH_WALL, funnelSurface, NAMEPLATE_DEPTH, rimOf } from './planner.ts';
 import type { FunnelInfo, Plan, Sample, SwitchInfo } from './types.ts';
 
 export type ZoneKind = 'finish' | 'track' | 'switch' | 'helix' | 'funnel';
@@ -316,7 +316,8 @@ function freeBelow(plan: Plan, at: Sample): number {
     if (f) below(f.cx, f.cy, f.r + 1.8, f.z + funnelSurface(f.r, f.hole) + 11.5);
     if (fork) below(fork.x, fork.y, 9, fork.z + t.rc * 0.7);
   }
-  below(finish.x, finish.y, finish.r + 2, FINISH_WALL);
+  const rim = rimOf(plan);
+  below(finish.x, finish.y, rim.r, rim.wall);
   return free;
 }
 
@@ -429,7 +430,9 @@ export function claim(
   for (const fork of zone.forks) disc(fork.x, fork.y, 9, fork.z + t.rc * 0.7);
   if (zone.to > plan.length - 1) {
     const { x, y, r } = plan.finish;
-    disc(x, y, r + 2, FINISH_WALL);
+    const rim = rimOf(plan);
+    disc(x, y, rim.r, rim.wall);
+    if (plan.outlet) return solids;
     const edge = plan.size.footprint / 2;
     const front = -edge - 2;
     const box = (x0: number, x1: number, y1: number) => {

@@ -9,7 +9,7 @@ import type { Page } from 'playwright-core';
 import { mix } from '../src/web/mix.ts';
 import { openPage, playable } from './browser.ts';
 
-const [scene, out, word = 'marbleduct', size = 'l'] = process.argv.slice(2);
+const [scene, out, word = 'marbleduct', size = 'm'] = process.argv.slice(2);
 const FPS = Number(process.env.FPS ?? 25);
 const [width, height] = (process.env.DIMS ?? '1280x720').split('x').map(Number);
 const film = `out/film-${scene}`;
@@ -29,7 +29,7 @@ const THROWN = [29, 17];
 
 const first = scene === 'hero' ? 'aqueduct' : word;
 const { page, problems, close } = await openPage({
-  hash: `#${new URLSearchParams({ w: first, s: size, ...(scene === 'hero' && { c: colours(LOOP) }) })}`,
+  hash: `#${new URLSearchParams({ w: first, z: size, ...(scene === 'hero' && { c: colours(LOOP) }) })}`,
   width,
   height,
   scale: Number(process.env.SCALE ?? 1),

@@ -22,6 +22,7 @@ flowchart LR
 - [The geometry](#the-geometry)
 - [The print check](#the-print-check)
 - [The parts](#the-parts)
+- [The storeys](#the-storeys)
 - [The edges](#the-edges)
 - [The proof](#the-proof)
 - [The switch](#the-switch)
@@ -36,7 +37,7 @@ All sizes below are for 16 mm marbles. The channel, the hopper and the switch gr
 
 The word is the seed of a random number generator, together with the size, the marble and the number of the attempt.
 Upper and lower case and extra spaces make no difference to the track, so `Pont du Gard` and `pont  du gard` grow
-the same one. Another size is another run, not the same one scaled.
+the same one. Another size is another run, not the same one scaled, and so is another number of seconds.
 
 If a run fails one of the checks, the number of the attempt goes up by one and everything starts over. After twelve
 failed attempts Marbleduct gives up on the word. In the
@@ -63,7 +64,7 @@ These are the pieces it can choose from:
 | Spiral   | one and a half to almost three turns; from the second on, it stands on the turn below |
 | Stairs   | three to five steps of about 4 mm                                                     |
 | Funnel   | the marble circles in a bowl and drops through the hole in the middle                 |
-| Switch   | [two lanes and a flipper](#the-switch), once per run; it is too long for small runs   |
+| Switch   | [two lanes and a flipper](#the-switch), once per run; not every small run has room for it |
 
 Straights and curves drop by 5 to 7 mm for every 100 mm of track.
 
@@ -121,7 +122,7 @@ Code: [`printcheck.ts`](../src/core/printcheck.ts)
 
 The finished run is divided, not built again, so it keeps its shape to the last corner. First it is split into zones:
 the finish with its sign, every spiral, every funnel, the switch, and the track in between. Neighbours that get the
-same colour stay in one piece, unless it would not fit the bed. In runs of size XXL, a stretch that is wider than a bed
+same colour stay in one piece, unless it would not fit the bed. In runs larger than that, a stretch that is wider than a bed
 of 256 mm is cut once more.
 
 **Everything lifts off upwards.** From the finish to the hopper, every part claims what stands under its own track, all
@@ -146,6 +147,36 @@ The optional base plate follows the outline of the feet, with a hollow for each 
 is cut as well.
 
 Code: [`split.ts`](../src/core/split.ts), [`parts.ts`](../src/core/parts.ts), [`base.ts`](../src/core/base.ts)
+
+## The storeys
+
+A run of size XXL gets a time instead of a height. No printer is a metre high, and a planner that climbs backwards for that
+long hardly ever gets out of its dead ends: at 900 mm, none of five attempts did. So a tall run is several runs, one
+for every seven and a half seconds, and each of them is planned, built, cut and checked on its own, as if it stood on a
+table.
+
+**The marble falls from one into the next.** Only the lowest storey ends in a bowl with the sign. The others end in a shaft
+right above the hopper below, so the planner starts there. It also keeps clear of the nine pillars that will
+carry the next floor.
+
+**The time is measured, not calculated.** A formula for the speed on slopes and in bends is off by about a second, which
+is only good enough to put the finished plans in order. The most promising ones are built roughly, without windows and
+seams, and a marble rolls down all storeys so far with a stopwatch. Every storey makes up for what the ones below
+it are off, and the run counts as done within half a second of the wish. If that does not work out after four plans for the
+last storey, the limit is loosened step by step.
+
+A different gap between the parts changes the time a little, and that would change every storey above. So a tower always
+grows with the usual gap and edges. What somebody has set comes last, on the finished run, and is tested once more.
+
+**Floors come in four tiles that meet on the pillars.** They have beams from pillar to pillar, a hollow for every foot and a
+hole for the shaft. Pillars are octagons that are printed lying down, so that their layers run lengthwise and
+nothing tall and thin has to stand on the bed. The hole for the pin has a gable above it and needs no supports either.
+The pin goes through the corners of the tiles into the next pillar, so the weight goes straight down.
+
+In the end, all nine marbles of [the proof](#the-proof) roll once more, down the whole tower with its floors, shafts and
+seams. The simulation takes the tower as rigid, though. How steady a metre of it stands, only a print can tell.
+
+Code: [`tower.ts`](../src/core/tower.ts), [`deck.ts`](../src/core/deck.ts), [`storey.ts`](../src/core/storey.ts)
 
 ## The edges
 

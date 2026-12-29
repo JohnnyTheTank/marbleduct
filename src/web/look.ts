@@ -3,7 +3,7 @@
 import { type Filament, filament, isFilament } from '../core/filaments.ts';
 import { LIMITS, MAKING, type Making, MODES } from '../core/make.ts';
 import { MAX_COLOURS, type Overrides, SCHEMES, type Scheme, SLOTS } from '../core/paint.ts';
-import { USUAL } from '../core/params.ts';
+import { SECONDS, SIZE_IDS, type SizeId, secondsWithin, USUAL } from '../core/params.ts';
 import type { Palette } from './palettes.ts';
 
 export interface Look {
@@ -41,6 +41,27 @@ const between = (text: string | null, [lo, hi]: readonly [number, number], other
   const n = Number(text);
   return text && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : otherwise;
 };
+
+/** Before there were storeys, sizes had other names. The runs of old links are still the same. */
+const RENAMED = new Map<string | null, SizeId>([
+  ['s', 's'],
+  ['m', 's'],
+  ['l', 'm'],
+  ['xxl', 'l'],
+]);
+
+/** The size is z, and t is how long a marble rolls in the largest one. Old links have s. */
+export function readSize(hash: URLSearchParams): { size: SizeId; seconds: number } {
+  const old = hash.has('z') ? undefined : RENAMED.get(hash.get('s'));
+  const size = SIZE_IDS.find((id) => id === hash.get('z')) ?? old ?? USUAL.size;
+  const time = hash.get('t');
+  return { size, seconds: time ? secondsWithin(Number(time)) : SECONDS.usual };
+}
+
+export function writeSize(size: SizeId, seconds: number, hash: URLSearchParams): void {
+  hash.set('z', size);
+  if (size === 'xxl') hash.set('t', String(seconds));
+}
 
 /** How it is printed, in letters of its own: p, a, h, b, k, g, e and x. */
 function readMaking(hash: URLSearchParams): Making {

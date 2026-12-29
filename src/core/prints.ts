@@ -60,6 +60,11 @@ export function costsOf(
     grams: grams + paid * CHANGE.grams,
     hours: hours + paid * CHANGE.hours,
   });
+  if (bodies.some((b) => b.storey !== undefined)) {
+    // Storeys never come in one piece.
+    const parts = { ...cost(0, 0), prints: prints.length };
+    return { parts, stripes: parts, mixed: parts };
+  }
   const stripes = count - 1;
   const mixed = countChanges(
     bodies.flatMap((b) => b.shares.map(({ slot, mesh }) => ({ colour: colours[slot], mesh }))),

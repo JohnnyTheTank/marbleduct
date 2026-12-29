@@ -68,6 +68,10 @@ const ORBIT_FOV = 26;
 const HUG = 0.35;
 /** Heights at which the outline of a run is taken. */
 const SLABS = 8;
+/** End of the view, in mm. Two dozen print beds side by side are more than six metres wide. */
+const FAR = 24000;
+/** From this height on, in mm, the track of a run is too tall for the picture of the one before. */
+const TALL = 300;
 /** From almost above to just over the table, in radians from the top. */
 const TILT = { least: 0.08, most: Math.PI * 0.49 };
 /** On the ride; narrow windows get more, so that the marble does not slip out sideways. */
@@ -116,8 +120,8 @@ export class Stage {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly sunScene = new Scene();
-  private readonly camera = new PerspectiveCamera(ORBIT_FOV, 1, 2, 6000);
-  private readonly view = new PerspectiveCamera(ORBIT_FOV, 1, 2, 6000);
+  private readonly camera = new PerspectiveCamera(ORBIT_FOV, 1, 2, FAR);
+  private readonly view = new PerspectiveCamera(ORBIT_FOV, 1, 2, FAR);
   private readonly controls: OrbitControls;
   private readonly sunCamera = new OrthographicCamera(-1, 1, 1, -1, 1, 2);
   private readonly sunTarget: WebGLRenderTarget;
@@ -272,7 +276,7 @@ export class Stage {
       sunDir: { value: SUN },
       sunTexel: { value: 1 / SUN_MAP },
       groundColor: { value: new Color() },
-      lit: { value: 0 },
+      lit: { value: [0, 0] },
       apart: { value: 0 },
       stripes: { value: 0 },
       stripeFrom: { value: new Float32Array(MAX_COLOURS) },
@@ -389,7 +393,9 @@ export class Stage {
 
   /** Lets some slots stand out from the others. */
   highlight(slots: readonly number[]): void {
-    this.shared.lit.value = slots.reduce((mask, slot) => mask | (1 << slot), 0);
+    const lit = [0, 0];
+    for (const slot of slots) lit[slot >> 5] |= 1 << (slot & 31);
+    this.shared.lit.value = lit;
   }
 
   private get visible(): boolean {
@@ -502,6 +508,20 @@ export class Stage {
     this.endRide();
     this.clearMarbles();
     this.goHome();
+    const points: Vector3[] = [];
+    for (let i = 0; i < path.length; i += 3) points.push(new Vector3().fromArray(path, i));
+    const box = new Box3().setFromPoints(points);
+    if (box.max.z > TALL) {
+      const center = box.getCenter(new Vector3());
+      const size = box.getSize(new Vector3());
+      const hull = points.map((p): [number, number] => [
+        Math.hypot(p.x - center.x, p.y - center.y),
+        p.z,
+      ]);
+      const bounds = { center, radius: size.length() / 2, height: size.z };
+      this.scope = { bounds, hull, points, flat: false };
+      this.travel(0.8);
+    }
     if (this.visible) {
       this.growing = 'down';
       this.useGrowing(true);
@@ -514,12 +534,13 @@ export class Stage {
   }
 
   /** Exchanges the pieces for others that look the same when they are put together. */
-  swap(pieces: readonly Piece[], floor: number): void {
+  swap(pieces: readonly Piece[] | null, floor: number): void {
+    if (!pieces) return;
     if (this.pending) this.pending = { ...this.pending, pieces };
     if (this.pending || !this.summary) return;
-    const { spin } = this.pieces;
-    this.pieces.set(pieces, this.summary.forks[0] ?? null, ...this.materials);
-    this.pieces.spin = spin;
+    const { spins } = this.pieces;
+    this.pieces.set(pieces, this.summary.forks, ...this.materials);
+    this.pieces.spins = spins;
     this.pieces.turn();
     this.ground.position.z = floor;
     this.sunDirty = true;
@@ -531,8 +552,8 @@ export class Stage {
     this.arrangement = null;
     this.shot = null;
     this.flat = false;
-    this.pieces.spin = 0;
-    this.pieces.set(pieces, run.forks[0] ?? null, ...this.materials);
+    this.pieces.spins = [];
+    this.pieces.set(pieces, run.forks, ...this.materials);
     this.beds.clear();
     this.shared.apart.value = 0;
     this.paintRun();
@@ -552,7 +573,11 @@ export class Stage {
 
     const [w, d, h] = run.dimensions;
     const center = new Vector3((run.min[0] + run.max[0]) / 2, (run.min[1] + run.max[1]) / 2, h / 2);
-    const points = around(pieces[0].mesh.positions, center, h);
+    const points = around(
+      pieces.map((p) => p.mesh.positions),
+      center,
+      h,
+    );
     const hull = Array.from(
       { length: SLABS + 1 },
       (_, i) => [0, (h * i) / SLABS] as [number, number],
@@ -570,7 +595,7 @@ export class Stage {
     this.scope = this.home;
     this.bounds = { ...this.home.bounds, center: center.clone() };
     this.cover();
-    this.ground.position.z = 0;
+    this.ground.position.z = this.pieces.home().floor;
     this.ground.visible = true;
     this.pieces.group.visible = true;
     this.grown = 0;
@@ -617,7 +642,7 @@ export class Stage {
     this.pieces.arrange(target, time, soft, away ? 0.3 : 0);
     this.endRide();
     this.layBeds(target);
-    this.ground.position.z = next ? target.floor : 0;
+    this.ground.position.z = next ? target.floor : this.pieces.home().floor;
     if (flat !== this.flat) {
       this.flat = flat;
       this.goHome();
@@ -776,7 +801,7 @@ export class Stage {
   /** The nearest camera that keeps the turning run inside; the closer, the larger the picture. */
   private distanceFor(direction: Vector3, height: number, width: number, snug = false): number {
     let lo = 50;
-    let hi = 4000;
+    let hi = FAR / 2;
     for (let i = 0; i < 30; i++) {
       const d = (lo + hi) / 2;
       const { low, high, left, right } = this.outline(direction, d, snug);
@@ -1068,9 +1093,10 @@ export class Stage {
     const span = b.at - a.at;
     const k = span > 0 ? Math.min(1.5, Math.max(0, (now - a.at) / span)) : 0;
     if (a.turns.length) {
-      const d = b.turns[0] - a.turns[0];
-      const turn = a.turns[0] + Math.atan2(Math.sin(d), Math.cos(d)) * k;
-      this.pieces.spin = turn - (this.summary?.forks[0]?.h ?? 0);
+      this.pieces.spins = a.turns.map((turn, i) => {
+        const d = b.turns[i] - turn;
+        return turn + Math.atan2(Math.sin(d), Math.cos(d)) * k - (this.summary?.forks[i]?.h ?? 0);
+      });
       this.pieces.turn();
     }
     const { offset, turn, glass, ribbon } = this.marbles;
@@ -1333,7 +1359,7 @@ export class Stage {
     this.scope = away ? this.scopeOf(next, false) : this.home;
     this.bounds = this.scope.bounds;
     this.shared.apart.value = away ? 1 : 0;
-    this.shared.lit.value = 0;
+    this.shared.lit.value = [0, 0];
     ground.position.z = next.floor;
     for (const m of [beds, marbles.mesh, dots.mesh]) m.visible = false;
     this.cover();
@@ -1472,22 +1498,21 @@ const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 const slabAt = (share: number) => Math.max(0, Math.min(SLABS, Math.round(share * SLABS)));
 
 /** The outermost points of a run, for every height and direction. */
-function around(positions: Float32Array, center: Vector3, height: number): Vector3[] {
+function around(lists: readonly Float32Array[], center: Vector3, height: number): Vector3[] {
   const sectors = 48;
   const far = new Float32Array((SLABS + 1) * sectors).fill(-1);
-  const which = new Int32Array(far.length);
-  for (let i = 0; i < positions.length; i += 3) {
-    const [x, y] = [positions[i] - center.x, positions[i + 1] - center.y];
-    const sector = Math.floor((Math.atan2(y, x) / (2 * Math.PI) + 1) * sectors) % sectors;
-    const cell = slabAt(positions[i + 2] / height) * sectors + sector;
-    const out = x * x + y * y;
-    if (out <= far[cell]) continue;
-    far[cell] = out;
-    which[cell] = i;
-  }
-  return [...which]
-    .filter((_, cell) => far[cell] >= 0)
-    .map((i) => new Vector3().fromArray(positions, i));
+  const which = Array.from({ length: far.length }, () => new Vector3());
+  for (const positions of lists)
+    for (let i = 0; i < positions.length; i += 3) {
+      const [x, y] = [positions[i] - center.x, positions[i + 1] - center.y];
+      const sector = Math.floor((Math.atan2(y, x) / (2 * Math.PI) + 1) * sectors) % sectors;
+      const cell = slabAt(positions[i + 2] / height) * sectors + sector;
+      const out = x * x + y * y;
+      if (out <= far[cell]) continue;
+      far[cell] = out;
+      which[cell].fromArray(positions, i);
+    }
+  return which.filter((_, cell) => far[cell] >= 0);
 }
 
 /** The same direction, but counted so that it is less than half a turn away from another one. */

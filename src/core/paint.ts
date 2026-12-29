@@ -4,10 +4,17 @@ import { createRng, normalizeSeed } from './rng.ts';
 import type { ZoneKind } from './split.ts';
 
 /** Everything that has a colour has a number: first the zones, and at the end what is not one. */
-export const SLOTS = 32;
+export const SLOTS = 64;
 export const LETTERS = 29;
 export const FLIPPER = 30;
 export const PLATE = 31;
+
+/** The number of a zone. High runs have more zones than there is room below the letters. */
+export const slotOf = (zone: number): number =>
+  zone < LETTERS ? zone : zone + PLATE - LETTERS + 1;
+/** And back; nothing for what is no zone. */
+export const zoneOf = (slot: number): number | null =>
+  slot < LETTERS ? slot : slot > PLATE ? slot - (PLATE - LETTERS + 1) : null;
 
 export const MAX_COLOURS = 8;
 
@@ -52,10 +59,12 @@ export function paint(
       out[i] = rng.pick(pool);
     }
   });
-  zones.forEach((_, i) => {
-    out[i] = clampTo(overrides[i], n) ?? out[i];
+  const picked = zones.map((_, i) => clampTo(overrides[slotOf(i)], n) ?? out[i]);
+  out.fill(0);
+  picked.forEach((colour, i) => {
+    out[slotOf(i)] = colour;
   });
-  const used = new Set(zones.map((_, i) => out[i]));
+  const used = new Set(picked);
   /** The colour that stands out most, if possible one that would otherwise be left on the shelf. */
   const against = (slot: number) => {
     const behind = hexes[out[slot]];
@@ -67,8 +76,11 @@ export function paint(
   };
   const fork = zones.indexOf('switch');
   out[LETTERS] = clampTo(overrides[LETTERS], n) ?? against(0);
-  out[FLIPPER] = clampTo(overrides[FLIPPER], n) ?? against(Math.max(0, fork));
-  out[PLATE] = clampTo(overrides[PLATE], n) ?? against(0);
+  out[FLIPPER] = clampTo(overrides[FLIPPER], n) ?? against(slotOf(Math.max(0, fork)));
+  // Floors and pillars are all around the track of several storeys.
+  const storeys = zones.filter((kind) => kind === 'finish').length > 1;
+  const inside = storeys ? Math.max(0, zones.indexOf('track')) : 0;
+  out[PLATE] = clampTo(overrides[PLATE], n) ?? against(slotOf(inside));
   return out;
 }
 

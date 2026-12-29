@@ -4,13 +4,13 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { buildRun, describe } from '../src/core/geometry.ts';
 import { loadKernel } from '../src/core/kernel.ts';
-import { SIZES, type SizeId, trackSpec } from '../src/core/params.ts';
+import { type FixedSize, SIZES, trackSpec } from '../src/core/params.ts';
 import { planRun } from '../src/core/planner.ts';
 import { checkPrint } from '../src/core/printcheck.ts';
 
 const [seed, size, out, ...views] = process.argv.slice(2);
 const k = await loadKernel();
-const plan = planRun(seed, SIZES[size as SizeId], trackSpec());
+const plan = planRun(seed, SIZES[size as FixedSize], trackSpec());
 if (!plan) throw new Error('no plan');
 const solid = buildRun(k, plan);
 const d = describe(solid);

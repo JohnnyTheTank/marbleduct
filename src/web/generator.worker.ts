@@ -13,12 +13,14 @@ import { missingLetters } from '../core/sign.ts';
 import { shareOut, type Zone } from '../core/split.ts';
 import { stressTest } from '../core/stress.ts';
 import { testPieceFile } from '../core/testpiece.ts';
+import { stack } from '../core/tower.ts';
 import type { Plan } from '../core/types.ts';
 import { bakeSky, shade } from './bake.ts';
 import { handsHere, team } from './crew.ts';
 import type { Piece } from './pieces.ts';
 import type {
   ExportRequest,
+  Floor,
   GenerateRequest,
   GeneratorMessage,
   GeneratorRequest,
@@ -73,11 +75,12 @@ async function exportFiles(request: ExportRequest): Promise<void> {
   const { id, turn, print, tongue, thumbnail, picture } = request;
   if (latest?.request.id !== id || latest.turn !== turn) return send({ type: 'missed', id });
   const { run, wish, bodies, colours, prints } = latest;
-  const { word, size, marble } = latest.request;
+  const { word, size, seconds, marble } = latest.request;
   const spools = wish.spools.map(filament);
   const order: Order = {
     word,
     size,
+    seconds,
     marble,
     bodies,
     colours,
@@ -115,19 +118,25 @@ const coloursOf = ({ spools, scheme, overrides }: Wish, zones: readonly Zone[], 
 
 /** Bodies that were on their way to the page before need not be painted for the light again. */
 const shaded = new WeakMap<Body, Piece>();
+const kept = new WeakSet<Piece>();
 
-function sendBodies(id: number, turn: number, bodies: Body[]): void {
-  const pieces = bodies.map((body): Piece => {
+const piecesOf = (bodies: readonly Body[]) =>
+  bodies.map((body): Piece => {
     const known = shaded.get(body) ?? {
       kind: body.kind,
       mesh: shade(body.shares.map(({ slot, mesh }) => [mesh, slot] as const)),
     };
     shaded.set(body, known);
+    kept.add(known);
     return known;
   });
-  const info = bodies.map(({ kind, zones, down, shares, mesh }): BodyInfo => {
+
+/** With `again`, the page has the pieces already. */
+function sendBodies(id: number, turn: number, bodies: Body[], again = false): void {
+  const pieces = again ? null : piecesOf(bodies);
+  const info = bodies.map(({ kind, zones, down, shares, mesh, storey }): BodyInfo => {
     const [min, max] = boxOf(mesh);
-    return { kind, zones, down, slots: shares.map((s) => s.slot), min, max };
+    return { kind, zones, down, storey, slots: shares.map((s) => s.slot), min, max };
   });
   // Copied and not handed over, because they may be asked for again.
   send({ type: 'made', id, turn, bodies: info, pieces, mesh: standing(bodies) });
@@ -173,13 +182,16 @@ async function work(): Promise<void> {
 }
 
 async function build(request: GenerateRequest): Promise<void> {
-  const { id, word, size, marble } = request;
+  const { id, word, size, seconds, marble } = request;
   const began = performance.now();
   const kernel = await loadKernel(kernelUrl);
   // Kept from the moment in which the bodies are made. The request may change until then.
   let { turn, wish } = request;
+  /** Storeys that are planned, from the ground up. */
+  let plans: Plan[] = [];
   const run = await generate(word, {
     size,
+    seconds,
     marble,
     making: () => {
       ({ turn, wish } = request);
@@ -195,10 +207,17 @@ async function build(request: GenerateRequest): Promise<void> {
       await listen();
       return queue?.type === 'generate';
     },
-    onStage: (stage) => {
-      if (stage.id === 'planned') sendPlan(id, stage.plan);
-      if (stage.id === 'built') {
-        const { plan, solid, parts, zones } = stage;
+    onStage: (stage, floor) => {
+      const storey = floor && floor.of > 1 ? floor : undefined;
+      if (stage.id === 'planned') {
+        plans = [...plans.slice(0, storey?.n ?? 0), stage.plan];
+        sendPlan(id, plans, storey);
+      }
+      if (stage.id === 'proven' && storey && storey.n < storey.of - 1)
+        send({ type: 'storey', id, storey: { ...storey, n: storey.n + 1 } });
+      // Storeys are shown when all of them are there.
+      if (stage.id === 'built' && !storey) {
+        const { plan, parts, zones } = stage;
         const painted = shareOut(kernel, plan, zones, parts.run).map(
           (mesh, i) => [mesh, i] as const,
         );
@@ -209,37 +228,22 @@ async function build(request: GenerateRequest): Promise<void> {
           const mesh = moved(parts.flipper.mesh, placeOf(forks[0]));
           pieces.push({ kind: 'flipper', mesh: shade([[mesh, FLIPPER]]) });
         }
-        const sky = bakeSky(solid.mesh, solid.min, solid.max);
-        const summary: RunSummary = {
-          word,
-          size,
-          marble,
-          length: plan.length,
-          pieces: plan.pieces.map((p) => p.kind),
-          dimensions: solid.size,
-          min: solid.min,
-          max: solid.max,
-          start: plan.start,
-          finish: plan.finish,
-          missing: missingLetters(word),
-          forks,
-          zones: zones.map((z) => z.kind),
-          letters: parts.letters !== null,
-        };
-        send({ type: 'built', id, run: summary, pieces, sky }, [
-          ...buffersOf(pieces),
-          sky.data.buffer,
-        ]);
+        sendRun(request, stage, pieces);
       }
-      if (stage.id === 'made') sendBodies(id, turn, stage.bodies);
+      if (stage.id === 'made' && !storey) sendBodies(id, turn, stage.bodies);
       if (stage.id === 'trial') {
         const { outcome, time } = stage.result;
         const trial = { id: stage.trial, arrived: outcome === 'finished', time };
-        send({ type: 'trial', id, trial });
+        send({ type: 'trial', id, trial, storey });
       }
-      if (stage.id === 'rejected') send({ type: 'rejected', id });
+      if (stage.id === 'rejected')
+        send({ type: 'rejected', id, late: stage.reason === 'time', storey });
     },
   });
+  if (run.bodies.some((b) => b.storey !== undefined)) {
+    sendRun(request, run, piecesOf(run.bodies));
+    sendBodies(id, turn, run.bodies, true);
+  }
   latest?.run.maker.free();
   const colours = coloursOf(wish, run.zones, word);
   const prints = printsOf(run.bodies, colours, wish.making, wish.spools.length);
@@ -249,14 +253,43 @@ async function build(request: GenerateRequest): Promise<void> {
   send({ type: 'done', id, turn, prints, costs, ms: performance.now() - began });
 }
 
-function sendPlan(id: number, plan: Plan): void {
-  const samples = plan.pieces.flatMap((p) => p.chunks.flat());
+/** Hands over what the page has to know of a run, and what it looks like. */
+function sendRun(
+  { id, word, size, seconds, marble }: GenerateRequest,
+  { plan, solid, parts, zones }: Pick<MarbleRun, 'plan' | 'solid' | 'parts' | 'zones'>,
+  pieces: Piece[],
+): void {
+  const sky = bakeSky(solid.mesh, solid.min, solid.max);
+  const run: RunSummary = {
+    word,
+    size,
+    seconds,
+    marble,
+    length: plan.length,
+    pieces: plan.pieces.map((p) => p.kind),
+    dimensions: solid.size,
+    min: solid.min,
+    max: solid.max,
+    start: plan.start,
+    finish: plan.finish,
+    missing: missingLetters(word),
+    forks: plan.pieces.flatMap((p) => p.fork ?? []),
+    zones: zones.map((z) => z.kind),
+    letters: parts.letters !== null,
+  };
+  // Pieces that are kept for later are copied, see `shaded`.
+  const own = pieces.some((p) => kept.has(p)) ? [] : buffersOf(pieces);
+  send({ type: 'built', id, run, pieces, sky }, [...own, sky.data.buffer]);
+}
+
+function sendPlan(id: number, plans: readonly Plan[], storey?: Floor): void {
+  const samples = stack(plans).pieces.flatMap((p) => p.chunks.flat());
   const path = new Float32Array(samples.length * 3);
   samples.forEach((p, i) => {
     path.set([p.x, p.y, p.z], i * 3);
   });
-  const { length, pieces } = plan;
-  send({ type: 'planned', id, path, length, pieces: pieces.length }, [path.buffer]);
+  const { length } = plans[plans.length - 1];
+  send({ type: 'planned', id, path, length, storey }, [path.buffer]);
 }
 
 const same = (a: readonly Body[], b: readonly Body[]) =>

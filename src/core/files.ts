@@ -6,6 +6,7 @@ import { type GuideOptions, guide } from './guide.ts';
 import type { ManifoldToplevel } from './kernel.ts';
 import type { Body, Making } from './make.ts';
 import { fileName } from './names.ts';
+import { type SizeId, sizeName } from './params.ts';
 import { moved, type Turned } from './pose.ts';
 import type { Print } from './prints.ts';
 
@@ -14,7 +15,9 @@ const BRIM = 3.5;
 
 export interface Order {
   word: string;
-  size: string;
+  size: SizeId;
+  /** How long a marble rolls, for size XXL. */
+  seconds: number;
   marble: number;
   bodies: readonly Body[];
   colours: readonly number[];
@@ -29,11 +32,11 @@ export interface Order {
 
 /** Name of the file for one of the jobs, without the ending. */
 export function printName(
-  { word, size, marble, names }: Order,
+  { word, size, seconds, marble, names }: Order,
   prints: readonly Print[],
   i: number,
 ) {
-  const base = fileName(word, size, marble);
+  const base = fileName(word, sizeName(size, seconds), marble);
   const { kind, colours } = prints[i];
   const number = String(i + 1).padStart(2, '0');
   // In one piece the flipper needs a bed of its own when there is no room left beside the run.
@@ -97,7 +100,7 @@ export function printFile(k: ManifoldToplevel, order: Order, print: Print): Uint
     parts,
     {
       title: `Marbleduct: ${word}`,
-      description: `Marble run grown from the word "${word}", size ${order.size}, for ${order.marble} mm marbles. Prints without supports.`,
+      description: `Marble run grown from the word "${word}", size ${sizeName(order.size, order.seconds)}, for ${order.marble} mm marbles. Prints without supports.`,
     },
     order.thumbnail,
     {

@@ -37,7 +37,7 @@ export function switchPlan(t: TrackSpec, above: number, below: number, z: number
   const top = inlet[inlet.length - 1];
   return {
     seed: 'switch',
-    size: SIZES.m,
+    size: SIZES.s,
     track: t,
     pieces,
     start: { x: top.x, y: top.y, z: top.z, hopper: { x: top.x - 13, y: top.y } },

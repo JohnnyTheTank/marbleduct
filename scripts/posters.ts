@@ -8,8 +8,8 @@ import { openPage, playable } from './browser.ts';
 const [out, ...list] = process.argv.slice(2);
 const files: string[] = [];
 for (const [i, entry] of list.entries()) {
-  const [word, size = 'm'] = entry.split(':');
-  const { page, close } = await openPage({ hash: `#${new URLSearchParams({ w: word, s: size })}` });
+  const [word, size = 's'] = entry.split(':');
+  const { page, close } = await openPage({ hash: `#${new URLSearchParams({ w: word, z: size })}` });
   await playable(page);
   await page.evaluate(() => (window as any).marbleduct.drop(6, 0.45));
   await page.waitForTimeout(3300);

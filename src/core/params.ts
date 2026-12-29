@@ -1,9 +1,14 @@
 /** All lengths in millimetres, z is up, z = 0 is the print bed. */
 
-export type SizeId = 's' | 'm' | 'l' | 'xxl';
+/** The largest size is not a box to fill but a time to roll, see `tower.ts`. */
+export type SizeId = FixedSize | 'xxl';
+export type FixedSize = 's' | 'm' | 'l';
+export const SIZE_IDS: readonly SizeId[] = ['s', 'm', 'l', 'xxl'];
 
 export interface SizeSpec {
   id: SizeId;
+  /** Goes into the seed. Sizes were renamed once, and their runs stayed the same. */
+  seed: string;
   /** Largest outer width and depth of the print. */
   footprint: number;
   /** Largest height of the print. */
@@ -18,16 +23,39 @@ export interface SizeSpec {
   worth: number;
 }
 
-export const SIZES: Record<SizeId, SizeSpec> = {
-  s: { id: 's', footprint: 172, height: 128, most: 1, funnel: 34, funnels: 84, worth: 3.3 },
-  m: { id: 'm', footprint: 208, height: 168, most: 2, funnel: 40, funnels: 84, worth: 3.3 },
-  l: { id: 'l', footprint: 244, height: 215, most: 2, funnel: 40, funnels: 120, worth: 3.3 },
+const size = (
+  id: SizeId,
+  seed: string,
+  [footprint, height, most, funnels, worth]: [number, number, number, number, number],
+): SizeSpec => ({ id, seed, footprint, height, most, funnel: 40, funnels, worth });
+
+export const SIZES: Record<FixedSize, SizeSpec> = {
+  s: size('s', 'm', [208, 168, 2, 84, 3.3]),
+  m: size('m', 'l', [244, 215, 2, 120, 3.3]),
   // Wider than most beds, but no higher: its parts stand side by side on several of them.
-  xxl: { id: 'xxl', footprint: 340, height: 250, most: 3, funnel: 40, funnels: 190, worth: 8 },
+  l: size('l', 'xxl', [340, 250, 3, 190, 8]),
 };
 
+/** How long a marble may be on its way in a run of size XXL, in seconds. */
+export const SECONDS = { min: 5, max: 30, usual: 8 } as const;
+
+/** A time within the limits, in tenths of a second. */
+export const secondsWithin = (wish: number): number =>
+  Number.isFinite(wish)
+    ? Math.min(SECONDS.max, Math.max(SECONDS.min, Math.round(wish * 10) / 10))
+    : SECONDS.usual;
+
+/** So long, in seconds, one storey can keep a marble busy without a search that takes forever. */
+const PER_STOREY = 7.5;
+/** How many storeys it takes to roll for so long. */
+export const storeysFor = (seconds: number): number => Math.ceil(seconds / PER_STOREY);
+
+/** The size in names of files: runs that roll for another time are other runs. */
+export const sizeName = (id: SizeId, seconds: number): string =>
+  id === 'xxl' ? `xxl-${secondsWithin(seconds)}s` : id;
+
 /** What a run is like if nobody says otherwise. */
-export const USUAL = { size: 'l', colours: 4 } as const;
+export const USUAL = { size: 'm', colours: 4 } as const;
 
 export interface TrackSpec {
   /** Marble radius. */

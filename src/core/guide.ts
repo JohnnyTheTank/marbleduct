@@ -20,6 +20,11 @@ const TEXT = {
     frame: 'Frame of the sign',
     flipper: 'Flipper',
     base: 'Base plate',
+    drop: 'Drop',
+    deck: 'Floor',
+    pillar: 'Pillar',
+    pin: 'Pin',
+    all: (names: string, last: string) => `${names} to ${last}`,
     title: (word: string) => `Marble run “${word}”`,
     lead: (marble: number) =>
       `For marbles of ${marble} mm. Print with 0.2 mm layers, two walls and 15 % infill, without supports.`,
@@ -42,6 +47,16 @@ const TEXT = {
         `Slide “${name}” in from above, until it goes no further. Below the channel or at its foot, it locks into the part before and holds without glue.`,
       flipper:
         'Put the flipper on the pin where the track parts, tongue uphill. It has to swing by its own weight.',
+      pillars: (storey: number) =>
+        `Stand the pillars of storey ${storey} in their pockets, holes up. Push the long pins into them as far as they go. If the pillars come in pieces, the pins hold those together as well.`,
+      caps: (storey: number) =>
+        `Stand the pillars of storey ${storey} in their pockets, holes up, and push the pins into them as far as they go. These are the short ones, which end level with the floor.`,
+      deck: (storey: number) =>
+        `Push the four tiles of floor ${storey} into each other from above. Lower them onto the pillars, pins through the holes, until the floor lies flat. Its large hole is now right above the hopper.`,
+      storey: (name: string) =>
+        `Put “${name}” into its pocket, with the round end of the track above the large hole.`,
+      stable:
+        'Build it where it can stay, on a firm and level table or on the floor beside a wall. It is tall and light: keep small children from pulling at it.',
       marble: 'Drop a marble into the hopper.',
     },
     tight:
@@ -61,6 +76,11 @@ const TEXT = {
     frame: 'Rahmen des Schilds',
     flipper: 'Weichenhebel',
     base: 'Grundplatte',
+    drop: 'Ablauf',
+    deck: 'Boden',
+    pillar: 'Säule',
+    pin: 'Stift',
+    all: (names: string, last: string) => `${names} bis ${last}`,
     title: (word: string) => `Murmelbahn „${word}“`,
     lead: (marble: number) =>
       `Für Murmeln mit ${marble} mm. Drucke mit 0,2 mm Schichten, zwei Wänden und 15 % Füllung, ohne Stützen.`,
@@ -83,6 +103,16 @@ const TEXT = {
         `Schieb „${name}“ von oben ein, bis es nicht mehr weitergeht. Unter der Rinne oder am Fuß greift es ins vorige Teil und hält ohne Kleber.`,
       flipper:
         'Steck den Weichenhebel auf den Stift an der Gabelung, Zunge bergauf. Er muss durch sein eigenes Gewicht schwenken.',
+      pillars: (storey: number) =>
+        `Stell die Säulen von Stockwerk ${storey} in ihre Mulden, Löcher nach oben. Steck die langen Stifte hinein, so tief es geht. Bestehen die Säulen aus mehreren Stücken, halten Stifte auch die zusammen.`,
+      caps: (storey: number) =>
+        `Stell die Säulen von Stockwerk ${storey} in ihre Mulden, Löcher nach oben, und steck die Stifte hinein, so tief es geht. Das sind die kurzen, die bündig mit dem Boden enden.`,
+      deck: (storey: number) =>
+        `Drück die vier Kacheln von Boden ${storey} von oben ineinander. Senk sie auf die Säulen, die Stifte durch die Löcher, bis der Boden flach aufliegt. Sein großes Loch sitzt nun genau über dem Trichter.`,
+      storey: (name: string) =>
+        `Stell „${name}“ in die Mulde, das runde Ende der Strecke über das große Loch.`,
+      stable:
+        'Bau sie dort auf, wo sie stehen bleibt: auf einem festen, geraden Tisch oder am Boden neben einer Wand. Sie ist hoch und leicht. Lass kleine Kinder nicht daran ziehen.',
       marble: 'Wirf eine Murmel in den Trichter am Start.',
     },
     tight:
@@ -95,7 +125,9 @@ export type Tongue = keyof typeof TEXT;
 export const kindName = (kind: ZoneKind, tongue: Tongue): string => TEXT[tongue].kinds[kind];
 
 /** All that has to be known of a body to talk about it. */
-type Named = Pick<Body, 'kind' | 'zones'>;
+type Named = Pick<Body, 'kind' | 'zones' | 'storey'>;
+
+const storeyOf = ({ storey = 0 }: Named) => storey;
 
 /** Names of the bodies. Parts are numbered in the order in which they are put together. */
 export function titlesOf(
@@ -103,23 +135,61 @@ export function titlesOf(
   zones: readonly Pick<Zone, 'kind'>[],
   tongue: Tongue,
 ): string[] {
-  const { kinds, and, run, back, frame, flipper, base } = TEXT[tongue];
+  const { kinds, and, run, back, frame, flipper, base, deck, pillar, pin, drop } = TEXT[tongue];
   const parts = bodies.filter((b) => b.kind === 'part').length;
   const plates = bodies.filter((b) => b.kind === 'base').length;
-  let part = 0;
-  let plate = 0;
+  const high = bodies.some((b) => storeyOf(b) > 0);
+  const seen = new Map<string, number>();
+  /** Counts what is of a kind, on every storey anew. */
+  const count = (body: Named) => {
+    const key = `${body.kind}/${storeyOf(body)}`;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    return high ? `${storeyOf(body) + 1}.${n}` : `${n}`;
+  };
   let sign = 0;
   return bodies.map((body) => {
-    if (body.kind === 'flipper') return flipper;
+    if (body.kind === 'flipper') return high ? `${flipper} ${storeyOf(body) + 1}` : flipper;
     if (body.kind === 'sign') return sign++ === 0 ? back : frame;
-    if (body.kind === 'base') return plates > 1 ? `${base} ${++plate}` : base;
+    if (body.kind === 'base') return plates > 1 ? `${base} ${count(body)}` : base;
+    if (body.kind === 'deck') return `${deck} ${count(body)}`;
+    if (body.kind === 'pillar') return `${pillar} ${count(body)}`;
+    if (body.kind === 'pin') return `${pin} ${count(body)}`;
     if (parts === 1) return run;
     const all = [...new Set(body.zones.map((i) => zones[i].kind))];
     // A stretch of plain track goes without saying.
     const special = all.filter((k) => k !== 'track');
-    const names = (special.length ? special : all).map((k) => kinds[k]);
-    return `${++part} ${names.join(and)}`;
+    // Only the lowest storey has a bowl at its end, the others a hole.
+    const names = (special.length ? special : all).map((k) =>
+      k === 'finish' && storeyOf(body) > 0 ? drop : kinds[k],
+    );
+    return `${count(body)} ${names.join(and)}`;
   });
+}
+
+/** Names of some bodies for a list. Of pillars and pins there are so many that it only names two. */
+export function listOf(
+  own: readonly number[],
+  bodies: readonly Named[],
+  titles: readonly string[],
+  tongue: Tongue,
+): string[] {
+  const out: string[] = [];
+  const rows = new Map<string, number[]>();
+  for (const i of own) {
+    const { kind } = bodies[i];
+    if (kind !== 'pillar' && kind !== 'pin') out.push(titles[i]);
+    else {
+      const key = `${kind}/${storeyOf(bodies[i])}`;
+      rows.set(key, [...(rows.get(key) ?? []), i]);
+    }
+  }
+  for (const row of rows.values()) {
+    const [first, last] = [titles[row[0]], titles[row[row.length - 1]]];
+    const number = last.slice(last.lastIndexOf(' ') + 1);
+    out.push(row.length > 1 ? TEXT[tongue].all(first, number) : first);
+  }
+  return out;
 }
 
 export interface Step {
@@ -135,16 +205,28 @@ export function stepsOf(
   tongue: Tongue,
 ): Step[] {
   const { steps: x } = TEXT[tongue];
-  const all = (kind: Body['kind']) => bodies.flatMap((b, i) => (b.kind === kind ? [i] : []));
-  const [base, sign, flipper] = [all('base'), all('sign'), all('flipper')];
-  const [first, ...others] = all('part');
+  const top = bodies.reduce((highest, b) => Math.max(highest, storeyOf(b)), 0);
   const out: Step[] = [];
-  if (base.length > 0) out.push({ text: x.base, bodies: base });
-  if (others.length > 0 || base.length > 0 || sign.length > 0)
-    out.push({ text: x.first(titles[first], base.length > 0), bodies: [first] });
-  if (sign.length > 0) out.push({ text: x.sign, bodies: sign });
-  for (const i of others) out.push({ text: x.next(titles[i]), bodies: [i] });
-  if (flipper.length > 0) out.push({ text: x.flipper, bodies: flipper });
+  for (let storey = 0; storey <= top; storey++) {
+    const all = (...kinds: Body['kind'][]) =>
+      bodies.flatMap((b, i) => (kinds.includes(b.kind) && storeyOf(b) === storey ? [i] : []));
+    const [base, deck, sign, flipper] = [all('base'), all('deck'), all('sign'), all('flipper')];
+    const [first, ...others] = all('part');
+    const posts = all('pillar', 'pin');
+    if (base.length > 0)
+      out.push({ text: top > 0 ? `${x.stable} ${x.base}` : x.base, bodies: base });
+    if (deck.length > 0) out.push({ text: x.deck(storey + 1), bodies: deck });
+    if (deck.length > 0) out.push({ text: x.storey(titles[first]), bodies: [first] });
+    else if (others.length > 0 || base.length > 0 || sign.length > 0)
+      out.push({ text: x.first(titles[first], base.length > 0), bodies: [first] });
+    if (sign.length > 0) out.push({ text: x.sign, bodies: sign });
+    for (const i of others) out.push({ text: x.next(titles[i]), bodies: [i] });
+    if (flipper.length > 0) out.push({ text: x.flipper, bodies: flipper });
+    if (posts.length > 0) {
+      const text = storey === top - 1 ? x.caps(storey + 1) : x.pillars(storey + 1);
+      out.push({ text, bodies: posts });
+    }
+  }
   out.push({ text: x.marble, bodies: [] });
   return out;
 }
@@ -177,8 +259,13 @@ export function guide({ order, prints, files, spools, tongue, picture }: GuideOp
     `<span class="chip"><i style="background:${spools[c].hex}"></i>${escapeHtml(name(c))}</span>`;
   const rows = prints.map(
     (p, i) =>
-      `<tr><td><b>${escapeHtml(files[i])}</b></td><td>${p.colours.map(chip).join('')}</td><td>${p.items
-        .map((item) => escapeHtml(titles[item.body]))
+      `<tr><td><b>${escapeHtml(files[i])}</b></td><td>${p.colours.map(chip).join('')}</td><td>${listOf(
+        p.items.map((item) => item.body),
+        bodies,
+        titles,
+        tongue,
+      )
+        .map(escapeHtml)
         .join('<br>')}</td><td>${number(p.grams)} g<br>${number(p.hours, 1)} h</td></tr>`,
   );
   const stripes = prints[0]?.changes ?? [];
